@@ -214,6 +214,7 @@ IMPLEMENTED = {
     "decline_offer",
     "decline_my_offer",
     "upload_workorder_photo",
+    "transition_workorder",
 }
 
 
