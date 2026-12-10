@@ -13,6 +13,9 @@ const ITEM =
  */
 export function BottomNav() {
   const pathname = usePathname() ?? '';
+  // The job detail owns the bottom edge with its sticky action bar (FR-3.7), so the nav steps aside;
+  // the title bar's back link returns to the inbox.
+  if (pathname.startsWith('/jobs/')) return null;
   return (
     <nav
       aria-label="Primary"
