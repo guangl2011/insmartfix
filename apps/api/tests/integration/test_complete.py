@@ -297,3 +297,67 @@ def test_T_COMP_9_in_flight_completion_after_reassignment_cannot_write(
         db.rollback()
     assert _count(app_engine, "completion_reports", wo) == 0
     assert _count(app_engine, "memory_events", wo) == 0
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        {"notes": "a\u0000b"},
+        {"technician_id": "Mar\u0000co"},
+        {"notes": "bell\u0007"},
+        {"parts_used": [{"description": "x\u0000y", "qty": 1}]},
+        {"parts_used": [{"part_code": "P\u0000", "description": "fuse", "qty": 1}]},
+        {"failure_code": "T5-CONTACTOR\u0000"},
+    ],
+)
+def test_T_COMP_9_control_characters_in_free_text_are_422_not_500(
+    api: TestClient, t: Tenant, app_engine: Engine, field: dict[str, Any]
+) -> None:
+    m = t.contractors["marco"]
+    wo = _job(app_engine, t)
+    res = _post(api, wo, {**BODY, **field}, m)
+    assert res.status_code == 422, res.text
+    assert res.json()["error"]["code"] == "VALIDATION_ERROR"
+    assert _count(app_engine, "completion_reports", wo) == 0
+
+
+def test_T_COMP_9_newlines_and_tabs_in_notes_are_kept(
+    api: TestClient, t: Tenant, app_engine: Engine
+) -> None:
+    wo = _job(app_engine, t)
+    res = _post(api, wo, {**BODY, "notes": "line one\n\tline two"}, t.contractors["marco"])
+    assert res.status_code == 200, res.text
+
+
+def test_T_COMP_9_outcome_is_stamped_after_the_latest_committed_event(
+    api: TestClient, t: Tenant, app_engine: Engine
+) -> None:
+    from datetime import timedelta
+
+    from app.clock import clock, wall_now
+
+    m = t.contractors["marco"]
+    wo = _job(app_engine, t)
+    clock.enable_fake(True)
+    try:
+        clock.set(wall_now() + timedelta(minutes=5))
+        adv = api.post(
+            f"/v1/workorders/{wo}/transition",
+            json={"action": "advance", "stage": "EN_ROUTE"},
+            headers=m.auth,
+        )
+        assert adv.status_code == 200, adv.text
+        clock.set(wall_now())  # earlier than the committed ADVANCE
+        assert _post(api, wo, BODY, m).status_code == 200
+    finally:
+        clock.enable_fake(False)
+    with app_engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT type, at FROM memory_events WHERE wo_id = :w ORDER BY at, id"), {"w": wo}
+        ).all()
+        created = conn.execute(
+            text("SELECT created_at FROM calibration_records WHERE wo_id = :w"), {"w": wo}
+        ).scalar_one()
+    assert [r.type for r in rows] == ["ADVANCE", "OUTCOME"]
+    assert rows[1].at > rows[0].at
+    assert created == rows[1].at
