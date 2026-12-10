@@ -46,7 +46,7 @@ export function DeclineSheet({ visible, busy, onDismiss, onDecline }: DeclineShe
               style={[
                 styles.chip,
                 {
-                  borderColor: selected ? c.textPrimary : c.textMuted,
+                  borderColor: selected ? c.textPrimary : c.borderInput,
                   borderWidth: selected ? 2 : 1,
                   backgroundColor: selected ? c.surface1 : c.surface2,
                 },
@@ -71,7 +71,7 @@ export function DeclineSheet({ visible, busy, onDismiss, onDecline }: DeclineShe
         style={[
           textStyle(theme, 'body'),
           styles.note,
-          { color: c.textPrimary, backgroundColor: c.surface2, borderColor: c.textMuted },
+          { color: c.textPrimary, backgroundColor: c.surface2, borderColor: c.borderInput },
         ]}
       />
       <View style={styles.actions}>

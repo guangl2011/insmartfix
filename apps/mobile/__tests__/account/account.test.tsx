@@ -4,7 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import { Linking } from 'react-native';
 import { createMemoryStorage } from '@insmartfix/core/testing';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
-import { wipeUserData } from '../../src/account/signOut';
+import { signOut, wipeUserData } from '../../src/account/signOut';
 import { ACCOUNT_COPY } from '../../app/(tabs)/account';
 import { SESSION_KEY } from '../../src/auth';
 import { ergonomicsViolations } from '../helpers/ergo';
@@ -13,8 +13,8 @@ import { LOGIN_COPY } from '../../app/login';
 import { createTestServices } from '../helpers/services';
 import { keychain, seedSession } from '../helpers/session';
 
-async function openAccount() {
-  const t = createTestServices();
+async function openAccount(opts: Parameters<typeof createTestServices>[0] = {}) {
+  const t = createTestServices(opts);
   const u = seedSession(t.mock);
   await renderRouter(appRoutes(t.services), { initialUrl: '/account' });
   await screen.findByTestId('account-screen');
@@ -189,18 +189,57 @@ describe('account (M5-T10)', () => {
   });
 
   it('T-AUTH-13 a 401 on logout counts as revoked (no notice)', async () => {
-    const { t } = await openAccount();
-    t.mock.scenarios.failNext(503, 0); // no-op: keep the scenario API exercised
-    jest.spyOn(t.services, 'fetch');
-    const orig = t.services.fetch;
-    t.services.fetch = async (req) =>
-      new URL(req.url).pathname.endsWith('/auth/logout')
-        ? new Response('{}', { status: 401, headers: { 'content-type': 'application/json' } })
-        : orig(req);
+    let logout401s = 0;
+    await openAccount({
+      wrapFetch: (inner) => async (req) => {
+        if (new URL(req.url).pathname.endsWith('/auth/logout')) {
+          logout401s += 1;
+          return new Response('{}', {
+            status: 401,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+        return inner(req);
+      },
+    });
     await fireEvent.press(screen.getByTestId('account-sign-out'));
     await fireEvent.press(await screen.findByTestId('signout-confirm'));
     await screen.findByTestId('login-screen');
+    expect(logout401s).toBe(1); // the 401 path was really taken
     expect(screen.queryByText(LOGIN_COPY.notRevoked)).toBeNull();
+    expect(keychain.has(SESSION_KEY)).toBe(false);
+  });
+
+  it('T-AUTH-13 signOut order: pauseSync, then logout POST, then clear, then wipeLive, then storage wipe', async () => {
+    const calls: string[] = [];
+    const storage = createMemoryStorage();
+    const del = storage.delete.bind(storage);
+    storage.delete = async (k) => {
+      calls.push('storage-wipe');
+      return del(k);
+    };
+    await storage.set(queueKey('u1'), 'q');
+    await signOut({
+      api: {
+        POST: async () => {
+          calls.push('logout');
+          return { response: new Response(null, { status: 204 }) };
+        },
+      } as never,
+      storage,
+      userId: 'u1',
+      clearLocalSession: async () => {
+        calls.push('clear');
+        return { ok: true };
+      },
+      pauseSync: () => calls.push('pause'),
+      wipeLive: async () => {
+        calls.push('wipeLive');
+      },
+    });
+    expect(calls.slice(0, 4)).toEqual(['pause', 'logout', 'clear', 'wipeLive']);
+    expect(calls).toContain('storage-wipe');
+    expect(calls.indexOf('storage-wipe')).toBeGreaterThan(calls.indexOf('wipeLive'));
   });
 
   it('a Support link that cannot open shows a neutral toast', async () => {

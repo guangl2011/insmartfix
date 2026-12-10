@@ -61,7 +61,7 @@ export function Button({
         },
         variant === 'secondary' && {
           backgroundColor: pressed ? c.surface1 : c.surface2,
-          borderColor: c.borderStrong,
+          borderColor: c.borderInput,
           borderWidth: 1,
         },
         variant === 'quiet' && { backgroundColor: pressed ? c.surface1 : 'transparent' },

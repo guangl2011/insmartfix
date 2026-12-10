@@ -62,7 +62,7 @@ export default function LoginScreen() {
   };
 
   const c = theme.colors;
-  // Field edges are a UI component boundary (>= 3:1): textMuted, not borderStrong. Focus adds a
+  // Field edges are a UI component boundary (>= 3:1): borderInput. Focus adds a
   // thicker brand focus ring.
   const input = (field: 'email' | 'password') => [
     textStyle(theme, 'body'),
@@ -70,7 +70,7 @@ export default function LoginScreen() {
     {
       color: c.textPrimary,
       backgroundColor: c.surface2,
-      borderColor: focused === field ? c.focusRing : c.textMuted,
+      borderColor: focused === field ? c.focusRing : c.borderInput,
       borderWidth: focused === field ? 3 : 1,
     },
   ];
