@@ -16,7 +16,8 @@
     },
     "android": {
       "package": "ai.insmart.fix",
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "softwareKeyboardLayoutMode": "resize"
     },
     "plugins": [
       "expo-router",

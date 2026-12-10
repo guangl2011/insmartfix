@@ -6,7 +6,7 @@ import { orderFailureCodes, type FailureCode } from '@insmartfix/core';
 import { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { MIN_TARGET, textStyle, useTheme } from '../theme';
-import { AppText } from '../ui';
+import { AppText, Button } from '../ui';
 
 export interface FailureCodePickerProps {
   codes: readonly FailureCode[];
@@ -15,6 +15,8 @@ export interface FailureCodePickerProps {
   value: string | null;
   onChange: (code: string) => void;
   error?: string;
+  /** Offline with nothing cached: the picker cannot list codes. */
+  offline?: boolean;
 }
 
 const MAX_SHOWN = 8;
@@ -26,6 +28,7 @@ export function FailureCodePicker({
   value,
   onChange,
   error,
+  offline = false,
 }: FailureCodePickerProps) {
   const theme = useTheme();
   const c = theme.colors;
@@ -37,17 +40,17 @@ export function FailureCodePicker({
   const selected = codes.find((x) => x.code === value);
   return (
     <View style={styles.box} testID="failure-code-picker">
-      <AppText variant="bodyStrong" nativeID="fc-label">
+      <AppText variant="bodyStrong" accessibilityRole="header">
         Failure code (required)
       </AppText>
       {value ? (
-        <AppText testID="failure-code-selected" tone="brand" variant="bodyStrong">
-          ✓ {selected ? selected.label : value}
+        <AppText testID="failure-code-selected" variant="bodyStrong">
+          Selected: ✓ {selected ? selected.label : value}
         </AppText>
       ) : null}
       <TextInput
         testID="failure-code-search"
-        accessibilityLabel="Search failure codes"
+        accessibilityLabel="Search failure codes, or type the code you found"
         placeholder="Search by code, part or group"
         placeholderTextColor={c.textSecondary}
         value={query}
@@ -60,35 +63,48 @@ export function FailureCodePicker({
           { color: c.textPrimary, backgroundColor: c.surface2, borderColor: c.borderInput },
         ]}
       />
-      {options.length === 0 ? (
-        <AppText tone="secondary">
-          {codes.length === 0 ? 'Codes are not loaded yet.' : 'No codes match.'}
-        </AppText>
-      ) : (
-        options.slice(0, MAX_SHOWN).map((o) => (
-          <Pressable
-            key={o.code}
-            testID={`failure-code-${o.code}`}
-            accessibilityRole="button"
-            accessibilityState={{ selected: o.code === value }}
-            onPress={() => onChange(o.code)}
-            style={[
-              styles.option,
-              {
-                borderColor: o.code === value ? c.textPrimary : c.borderInput,
-                borderWidth: o.code === value ? 2 : 1,
-                backgroundColor: c.surface2,
-              },
-            ]}
-          >
-            <AppText variant={o.predicted ? 'bodyStrong' : 'body'}>
-              {o.code === value ? '✓ ' : ''}
-              {o.display}
-            </AppText>
-            <AppText tone="secondary">{o.component_group}</AppText>
-          </Pressable>
-        ))
-      )}
+      <View accessibilityRole="radiogroup" style={styles.box}>
+        {options.length === 0 ? (
+          <AppText tone="secondary" testID="failure-code-empty">
+            {codes.length === 0
+              ? offline
+                ? 'Codes need a connection once. Type the code you found.'
+                : 'Codes are not loaded yet.'
+              : 'No codes match.'}
+          </AppText>
+        ) : (
+          options.slice(0, MAX_SHOWN).map((o) => (
+            <Pressable
+              key={o.code}
+              testID={`failure-code-${o.code}`}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: o.code === value, checked: o.code === value }}
+              onPress={() => onChange(o.code)}
+              style={[
+                styles.option,
+                {
+                  borderColor: o.code === value ? c.textPrimary : c.borderInput,
+                  borderWidth: o.code === value ? 2 : 1,
+                  backgroundColor: c.surface2,
+                },
+              ]}
+            >
+              <AppText variant={o.predicted ? 'bodyStrong' : 'body'}>
+                {o.code === value ? '✓ ' : ''}
+                {o.display}
+              </AppText>
+              <AppText tone="secondary">{o.component_group}</AppText>
+            </Pressable>
+          ))
+        )}
+      </View>
+      {codes.length === 0 && query.trim() ? (
+        <Button
+          label={`Use code "${query.trim()}"`}
+          testID="failure-code-typed"
+          onPress={() => onChange(query.trim())}
+        />
+      ) : null}
       {options.length > MAX_SHOWN ? (
         <AppText tone="secondary">
           Showing {MAX_SHOWN} of {options.length}. Search to narrow.

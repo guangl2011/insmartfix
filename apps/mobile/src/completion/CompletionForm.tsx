@@ -1,10 +1,33 @@
 /** The completion form (design §6.6, FR-7.1): the calibration feed. Every field autosaves. */
 import type { CompletionDraft, CompletionErrors, DraftPart, FailureCode } from '@insmartfix/core';
-import { useState } from 'react';
-import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+import {
+  useCallback,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ComponentRef,
+  type Ref,
+} from 'react';
+import { Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import { MIN_TARGET, textStyle, useTheme } from '../theme';
 import { AppText, Button } from '../ui';
 import { FailureCodePicker } from './FailureCodePicker';
+
+/** Field order on screen: the first error in this order gets scroll + focus. */
+const ORDER = [
+  'failure_code',
+  'actual_fault_matched',
+  'parts_used',
+  'labor_hours',
+  'notes',
+  'technician_id',
+];
+const groupOf = (key: string) => (key.startsWith('parts_used') ? 'parts_used' : key);
+
+export interface CompletionFormHandle {
+  /** Scrolls to and focuses the first invalid field (or just scrolls for non-text fields). */
+  focusFirstError(errors: CompletionErrors): void;
+}
 
 export interface CompletionFormProps {
   draft: CompletionDraft;
@@ -12,7 +35,11 @@ export interface CompletionFormProps {
   codes: readonly FailureCode[];
   subtype: string | null | undefined;
   predicted: string | null | undefined;
+  offline?: boolean;
   onChange: (patch: Partial<CompletionDraft>) => void;
+  /** Called with the Y offset of a field so the screen can scroll it into view. */
+  scrollToY: (y: number) => void;
+  ref?: Ref<CompletionFormHandle>;
 }
 
 function FieldError({ name, errors }: { name: string; errors: CompletionErrors }) {
@@ -30,7 +57,10 @@ export function CompletionForm({
   codes,
   subtype,
   predicted,
+  offline,
   onChange,
+  scrollToY,
+  ref,
 }: CompletionFormProps) {
   const theme = useTheme();
   const c = theme.colors;
@@ -38,11 +68,44 @@ export function CompletionForm({
   const [laborText, setLaborText] = useState(
     draft.labor_hours === null ? '' : String(draft.labor_hours),
   );
-  const input = (multiline = false) => [
+  // Layout offsets and input handles for scroll + focus on the first error (not render data).
+  const ys = useRef<Record<string, number>>({});
+  const inputs = useRef<Record<string, ComponentRef<typeof TextInput> | null>>({});
+  const at = useCallback(
+    (name: string) => (e: LayoutChangeEvent) => {
+      ys.current[name] = e.nativeEvent.layout.y;
+    },
+    [],
+  );
+  const reg = useCallback(
+    (key: string) => (r: ComponentRef<typeof TextInput> | null) => {
+      inputs.current[key] = r;
+    },
+    [],
+  );
+
+  useImperativeHandle(ref, () => ({
+    focusFirstError(errs) {
+      const groups = new Set(Object.keys(errs).map(groupOf));
+      const first = ORDER.find((g) => groups.has(g));
+      if (!first) return;
+      scrollToY(Math.max(0, (ys.current[first] ?? 0) - 12));
+      const key = Object.keys(errs).find((k) => groupOf(k) === first)!;
+      inputs.current[key === first ? first : key]?.focus();
+    },
+  }));
+
+  // An invalid field gets a thicker neutral border as well as its message (never color alone).
+  const input = (name: string, multiline = false) => [
     textStyle(theme, 'body'),
     styles.input,
     multiline && styles.multiline,
-    { color: c.textPrimary, backgroundColor: c.surface2, borderColor: c.borderInput },
+    {
+      color: c.textPrimary,
+      backgroundColor: c.surface2,
+      borderColor: errors[name] ? c.textPrimary : c.borderInput,
+      borderWidth: errors[name] ? 3 : 1,
+    },
   ];
   const setPart = (i: number, patch: Partial<DraftPart>) =>
     onChange({ parts_used: draft.parts_used.map((p, j) => (j === i ? { ...p, ...patch } : p)) });
@@ -58,8 +121,8 @@ export function CompletionForm({
         style={[
           styles.choice,
           {
-            borderColor: on ? c.textPrimary : c.borderInput,
-            borderWidth: on ? 2 : 1,
+            borderColor: on || errors.actual_fault_matched ? c.textPrimary : c.borderInput,
+            borderWidth: on || errors.actual_fault_matched ? 2 : 1,
             backgroundColor: c.surface2,
           },
         ]}
@@ -74,16 +137,19 @@ export function CompletionForm({
 
   return (
     <View style={styles.form} testID="completion-form">
-      <FailureCodePicker
-        codes={codes}
-        subtype={subtype}
-        predicted={predicted}
-        value={draft.failure_code}
-        onChange={(code) => onChange({ failure_code: code })}
-        error={errors.failure_code?.message}
-      />
+      <View onLayout={at('failure_code')}>
+        <FailureCodePicker
+          codes={codes}
+          subtype={subtype}
+          predicted={predicted}
+          value={draft.failure_code}
+          onChange={(code) => onChange({ failure_code: code })}
+          error={errors.failure_code?.message}
+          offline={offline}
+        />
+      </View>
 
-      <View style={styles.field}>
+      <View style={styles.field} onLayout={at('actual_fault_matched')}>
         <AppText variant="bodyStrong">Did the fault match the brief? (required)</AppText>
         <View style={styles.row} accessibilityRole="radiogroup">
           {choice('Yes, matched', true)}
@@ -92,40 +158,42 @@ export function CompletionForm({
         <FieldError name="actual_fault_matched" errors={errors} />
       </View>
 
-      <View style={styles.field}>
+      <View style={styles.field} onLayout={at('parts_used')}>
         <AppText variant="bodyStrong">Parts used</AppText>
         {draft.parts_used.map((p, i) => (
           <View key={i} style={styles.part} testID={`part-${i}`}>
             <TextInput
               testID={`part-${i}-description`}
-              accessibilityLabel={`Part ${i + 1} description`}
+              ref={reg(`parts_used.${i}.description`)}
+              accessibilityLabel={`Part ${i + 1} description, required`}
               placeholder="Description"
               placeholderTextColor={c.textSecondary}
               value={p.description}
               onChangeText={(t) => setPart(i, { description: t })}
-              style={input()}
+              style={input(`parts_used.${i}.description`)}
             />
             <FieldError name={`parts_used.${i}.description`} errors={errors} />
             <View style={styles.row}>
               <TextInput
                 testID={`part-${i}-qty`}
-                accessibilityLabel={`Part ${i + 1} quantity`}
+                ref={reg(`parts_used.${i}.qty`)}
+                accessibilityLabel={`Part ${i + 1} quantity, required, whole number`}
                 placeholder="Qty"
                 placeholderTextColor={c.textSecondary}
                 keyboardType="number-pad"
-                value={String(p.qty)}
+                value={p.qty > 0 ? String(p.qty) : ''}
                 onChangeText={(t) => setPart(i, { qty: Number.parseInt(t, 10) || 0 })}
-                style={[...input(), styles.qty]}
+                style={[...input(`parts_used.${i}.qty`), styles.qty]}
               />
               <TextInput
                 testID={`part-${i}-code`}
-                accessibilityLabel={`Part ${i + 1} code (optional)`}
+                accessibilityLabel={`Part ${i + 1} code, optional`}
                 placeholder="Part code (optional)"
                 placeholderTextColor={c.textSecondary}
                 autoCapitalize="characters"
                 value={p.part_code ?? ''}
                 onChangeText={(t) => setPart(i, { part_code: t })}
-                style={[...input(), styles.flex]}
+                style={[...input(`parts_used.${i}.part_code`), styles.flex]}
               />
               <Button
                 label="Remove"
@@ -148,13 +216,15 @@ export function CompletionForm({
         <FieldError name="parts_used" errors={errors} />
       </View>
 
-      <View style={styles.field}>
-        <AppText variant="bodyStrong" nativeID="labor-label">
-          Labor hours (required)
+      <View style={styles.field} onLayout={at('labor_hours')}>
+        <AppText variant="bodyStrong">Labor hours (required)</AppText>
+        <AppText tone="secondary" testID="labor-hint">
+          In quarter hours (0.25)
         </AppText>
         <TextInput
           testID="labor-hours"
-          accessibilityLabel="Labor hours"
+          ref={reg('labor_hours')}
+          accessibilityLabel="Labor hours, required, in quarter hours"
           keyboardType="decimal-pad"
           placeholder="e.g. 1.5"
           placeholderTextColor={c.textSecondary}
@@ -164,32 +234,34 @@ export function CompletionForm({
             const n = Number.parseFloat(t.replace(',', '.'));
             onChange({ labor_hours: t.trim() === '' || Number.isNaN(n) ? null : n });
           }}
-          style={input()}
+          style={input('labor_hours')}
         />
         <FieldError name="labor_hours" errors={errors} />
       </View>
 
-      <View style={styles.field}>
+      <View style={styles.field} onLayout={at('notes')}>
         <AppText variant="bodyStrong">Root cause / notes</AppText>
         <TextInput
           testID="notes"
-          accessibilityLabel="Notes"
+          ref={reg('notes')}
+          accessibilityLabel="Root cause and notes, optional"
           multiline
           value={draft.notes}
           onChangeText={(t) => onChange({ notes: t })}
-          style={input(true)}
+          style={input('notes', true)}
         />
         <FieldError name="notes" errors={errors} />
       </View>
 
-      <View style={styles.field}>
+      <View style={styles.field} onLayout={at('technician_id')}>
         <AppText variant="bodyStrong">Who did the work? (required)</AppText>
         <TextInput
           testID="technician"
-          accessibilityLabel="Technician"
+          ref={reg('technician_id')}
+          accessibilityLabel="Technician, required"
           value={draft.technician_id}
           onChangeText={(t) => onChange({ technician_id: t })}
-          style={input()}
+          style={input('technician_id')}
         />
         <FieldError name="technician_id" errors={errors} />
       </View>
@@ -202,7 +274,7 @@ const styles = StyleSheet.create({
   field: { gap: 8 },
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  input: { minHeight: MIN_TARGET + 4, borderWidth: 1, borderRadius: 6, paddingHorizontal: 12 },
+  input: { minHeight: MIN_TARGET + 4, borderRadius: 6, paddingHorizontal: 12 },
   multiline: { minHeight: 96, paddingTop: 10, textAlignVertical: 'top' },
   qty: { width: 72 },
   part: { gap: 8 },

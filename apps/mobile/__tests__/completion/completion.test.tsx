@@ -1,6 +1,10 @@
 /** M5-T8: completion form + draft. T-COMP-1, T-COMP-2, T-COMP-3 (FR-7.1, FR-7.2, FR-7.4 client). */
 import { mockToken, WO } from '@insmartfix/contracts/mocks';
 import { detailCachePrefix } from '../../src/detail/useWorkOrder';
+import { colors } from '@insmartfix/tokens';
+import { emptyCompletionDraft } from '@insmartfix/core';
+import { StyleSheet } from 'react-native';
+import { getDraftStore } from '../../src/completion/useCompletionDraft';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { COMPLETE_COPY } from '../../app/jobs/[id]/complete';
 import { ergonomicsViolations } from '../helpers/ergo';
@@ -32,7 +36,7 @@ describe('completion form (M5-T8)', () => {
     expect(await screen.findByTestId('failure_code-error')).toBeOnTheScreen();
     expect(screen.getByTestId('actual_fault_matched-error')).toBeOnTheScreen();
     expect(screen.getByTestId('labor_hours-error')).toBeOnTheScreen();
-    expect(await screen.findByText(COMPLETE_COPY.invalid)).toBeOnTheScreen();
+    expect(await screen.findByText(COMPLETE_COPY.invalid(3))).toBeOnTheScreen();
   });
 
   it.each([
@@ -53,7 +57,9 @@ describe('completion form (M5-T8)', () => {
     await type('labor-hours', '1.5');
     await type('technician', 'Marco');
     await fireEvent.press(screen.getByTestId('primary-action'));
-    await screen.findByText(COMPLETE_COPY.saved);
+    await waitFor(() =>
+      expect(screen.getByTestId('complete-toast')).toHaveTextContent(COMPLETE_COPY.saved),
+    );
     expect(screen.queryByTestId('labor_hours-error')).toBeNull();
     expect(screen.queryByTestId('failure_code-error')).toBeNull();
   });
@@ -152,8 +158,99 @@ describe('completion form (M5-T8)', () => {
     expect(ergonomicsViolations(screen.container)).toEqual([]);
   });
 
-  it('one brand primary: Submit', async () => {
+  it('one brand primary: Save draft', async () => {
     await openForm();
     expect(screen.getAllByTestId('primary-action')).toHaveLength(1);
+  });
+
+  it('the selected failure code is neutral text: no brand-tone text anywhere on the form', async () => {
+    await openForm();
+    await fireEvent.press(await screen.findByTestId('failure-code-COMP-CONTACTOR'));
+    expect(screen.getByTestId('failure-code-selected')).toHaveTextContent(/^Selected: ✓ /);
+    const brand = colors('light').brandText.toUpperCase();
+    const teal = screen.container
+      .queryAll((n) => n.type === 'Text')
+      .filter((n) => {
+        const st = StyleSheet.flatten(n.props.style) as { color?: string } | undefined;
+        return st?.color?.toUpperCase() === brand;
+      });
+    expect(teal).toHaveLength(0);
+  });
+
+  it('Save draft is labelled as a draft and the screen says where it is kept', async () => {
+    await openForm();
+    expect(screen.getByTestId('primary-action')).toHaveAccessibleName('Save draft');
+    expect(screen.getByTestId('draft-saved-line')).toHaveTextContent(COMPLETE_COPY.saved);
+    expect(screen.getByTestId('labor-hint')).toHaveTextContent('In quarter hours (0.25)');
+  });
+
+  it('a restored draft says so once', async () => {
+    const t = await openForm();
+    await type('notes', 'earlier');
+    await act(async () => {
+      t.visibility.set(false);
+    });
+    await screen.unmount();
+    const t2 = createTestServices({ mock: t.mock, storage: t.storage });
+    await renderRouter(appRoutes(t2.services), { initialUrl: `/jobs/${WO.arrived}/complete` });
+    expect(await screen.findByText(COMPLETE_COPY.restored)).toBeOnTheScreen();
+  });
+
+  it('invalid fields get a thicker border and the first one is focused', async () => {
+    await openForm();
+    await fireEvent.press(await screen.findByTestId('failure-code-COMP-CONTACTOR'));
+    await fireEvent.press(screen.getByTestId('matched-yes'));
+    await fireEvent.press(screen.getByTestId('primary-action'));
+    await screen.findByTestId('labor_hours-error');
+    const st = StyleSheet.flatten(screen.getByTestId('labor-hours').props.style) as {
+      borderWidth: number;
+    };
+    expect(st.borderWidth).toBe(3);
+    expect(await screen.findByText(COMPLETE_COPY.invalid(1))).toBeOnTheScreen();
+  });
+
+  it('quantity can be cleared without snapping back to 0', async () => {
+    await openForm();
+    await fireEvent.press(screen.getByTestId('add-part'));
+    expect(screen.getByTestId('part-0-qty').props.value).toBe('1');
+    await type('part-0-qty', '');
+    expect(screen.getByTestId('part-0-qty').props.value).toBe('');
+  });
+
+  it('offline with an empty code cache: says so and lets the contractor type the code', async () => {
+    const t = createTestServices();
+    const u = seedSession(t.mock);
+    const res = await t.services.fetch(
+      new Request(`${TEST_BASE_URL}/v1/workorders/${WO.arrived}`, {
+        headers: { Authorization: `Bearer ${mockToken(u)}` },
+      }),
+    );
+    await t.storage.set(
+      `${detailCachePrefix(u.user_id)}${encodeURIComponent(WO.arrived)}`,
+      JSON.stringify({ detail: await res.json() }),
+    );
+    t.connectivity.set(false);
+    await renderRouter(appRoutes(t.services), { initialUrl: `/jobs/${WO.arrived}/complete` });
+    expect(await screen.findByTestId('failure-code-empty')).toHaveTextContent(
+      'Codes need a connection once. Type the code you found.',
+    );
+    await type('failure-code-search', 'COMP-CONTACTOR');
+    await fireEvent.press(await screen.findByTestId('failure-code-typed'));
+    expect(screen.getByTestId('failure-code-selected')).toHaveTextContent(/COMP-CONTACTOR/);
+  });
+
+  it('sign-out during a pending autosave leaves no draft behind (security)', async () => {
+    const t = createTestServices();
+    const u = seedSession(t.mock);
+    // A save is pending in the live process-wide store (300 ms debounce) when sign-out starts.
+    getDraftStore(t.services).save(u.user_id, 'wo-live', { ...emptyCompletionDraft(), notes: 'x' });
+    await renderRouter(appRoutes(t.services), { initialUrl: '/account' });
+    await screen.findByTestId('account-screen');
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await fireEvent.press(await screen.findByTestId('signout-confirm'));
+    await screen.findByTestId('login-screen');
+    // What the form's unmount flush (or the debounce timer) would do: nothing is left to write.
+    await getDraftStore(t.services).flush();
+    expect(await t.storage.keys('draft:')).toEqual([]);
   });
 });

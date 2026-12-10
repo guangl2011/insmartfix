@@ -28,6 +28,8 @@ export function getDraftStore(services: Pick<AppServices, 'storage' | 'visibilit
 
 export interface UseCompletionDraft {
   draft: CompletionDraft | null;
+  /** True once, when a saved draft was found on open ("Restored your draft."). */
+  restored: boolean;
   /** Applies a change and schedules the autosave. */
   update(patch: Partial<CompletionDraft>): void;
   /** Writes pending changes now. */
@@ -40,9 +42,12 @@ export function useCompletionDraft(woId: string): UseCompletionDraft {
   const userId = user?.user_id ?? '';
   const store = getDraftStore(services);
   const [draft, setDraft] = useState<CompletionDraft | null>(null);
+  const [restored, setRestored] = useState(false);
   const latest = useRef<CompletionDraft | null>(null);
 
   useEffect(() => {
+    // Never load or persist without a signed-in user (no draft under an empty key).
+    if (!userId) return;
     let live = true;
     void store
       .load(userId, woId)
@@ -52,6 +57,7 @@ export function useCompletionDraft(woId: string): UseCompletionDraft {
         const d = { ...emptyCompletionDraft(user?.name ?? ''), ...(stored?.data ?? {}) };
         latest.current = d;
         setDraft(d);
+        setRestored(!!stored);
       });
     return () => {
       live = false;
@@ -63,7 +69,7 @@ export function useCompletionDraft(woId: string): UseCompletionDraft {
   const update = useCallback(
     (patch: Partial<CompletionDraft>) => {
       const base = latest.current;
-      if (!base) return;
+      if (!base || !userId) return;
       const next = { ...base, ...patch };
       latest.current = next;
       setDraft(next);
@@ -72,5 +78,5 @@ export function useCompletionDraft(woId: string): UseCompletionDraft {
     [store, userId, woId],
   );
 
-  return { draft, update, flush: () => store.flush() };
+  return { draft, restored, update, flush: () => store.flush() };
 }

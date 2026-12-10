@@ -1,11 +1,12 @@
 import { validateCompletion } from '@insmartfix/core';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CompletionForm } from '@/src/completion/CompletionForm';
+import { CompletionForm, type CompletionFormHandle } from '@/src/completion/CompletionForm';
 import { useCompletionDraft } from '@/src/completion/useCompletionDraft';
 import { useFailureCodes } from '@/src/completion/useFailureCodes';
+import { useServices } from '@/src/data';
 import { useWorkOrder } from '@/src/detail/useWorkOrder';
 import { TopBar } from '@/src/shell';
 import { useTheme } from '@/src/theme';
@@ -13,7 +14,8 @@ import { AppText, Banner, Button, ErrorState, Skeleton, Toast } from '@/src/ui';
 
 export const COMPLETE_COPY = {
   saved: 'Draft saved on this device.',
-  invalid: 'Fix the highlighted fields.',
+  restored: 'Restored your draft.',
+  invalid: (n: number) => `Fix ${n} ${n === 1 ? 'field' : 'fields'} below.`,
   loadFailed: "Couldn't load this job",
 } as const;
 
@@ -23,12 +25,21 @@ export default function CompleteScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const { view, retry, retrying } = useWorkOrder(id);
-  const { draft, update, flush } = useCompletionDraft(id);
+  const { draft, restored, update, flush } = useCompletionDraft(id);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const form = useRef<CompletionFormHandle>(null);
   const detail = view.status === 'ready' ? view.detail : null;
   const { codes } = useFailureCodes(detail?.asset.subtype);
   const [showErrors, setShowErrors] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
-  const hideToast = useCallback(() => setToast(null), []);
+  // One-time notice when a saved draft was found on open (shown until it times out).
+  const [restoredSeen, setRestoredSeen] = useState(false);
+  const hideToast = useCallback(() => {
+    setToast(null);
+    setRestoredSeen(true);
+  }, []);
+
+  const { connectivity } = useServices();
 
   const errors = useMemo(
     () => (draft && showErrors ? validateCompletion(draft, codes).errors : {}),
@@ -40,7 +51,11 @@ export default function CompleteScreen() {
     setShowErrors(true);
     await flush();
     const result = validateCompletion(draft, codes);
-    if (!result.valid) return setToast(COMPLETE_COPY.invalid);
+    if (!result.valid) {
+      setToast(COMPLETE_COPY.invalid(Object.keys(result.errors).length));
+      form.current?.focusFirstError(result.errors);
+      return;
+    }
     setToast(COMPLETE_COPY.saved);
   };
 
@@ -82,13 +97,20 @@ export default function CompleteScreen() {
       ) : (
         <>
           <ScrollView
+            ref={scroll}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={[styles.content, { paddingBottom: 24 }]}
           >
             <AppText tone="secondary">
               {detail.asset.name} · {detail.symptom}
             </AppText>
+            <AppText tone="secondary" testID="draft-saved-line">
+              {COMPLETE_COPY.saved}
+            </AppText>
             <CompletionForm
+              ref={form}
+              scrollToY={(y) => scroll.current?.scrollTo({ y, animated: true })}
+              offline={!connectivity.isOnline()}
               draft={draft}
               errors={errors}
               codes={codes}
@@ -109,7 +131,7 @@ export default function CompleteScreen() {
           >
             <Button
               variant="primary"
-              label="Submit"
+              label="Save draft"
               block
 
               onPress={() => void submit()}
@@ -117,7 +139,11 @@ export default function CompleteScreen() {
           </View>
         </>
       )}
-      <Toast message={toast} onHide={hideToast} testID="complete-toast" />
+      <Toast
+        message={toast ?? (restored && !restoredSeen ? COMPLETE_COPY.restored : null)}
+        onHide={hideToast}
+        testID="complete-toast"
+      />
     </KeyboardAvoidingView>
   );
 }
