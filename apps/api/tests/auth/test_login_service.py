@@ -15,7 +15,9 @@ from app.core.errors import ApiError
 from tests.auth.fakes import DISABLED, MARCO, NO_HASH, OWNER, PASSWORD
 from tests.conftest import TEST_JWT_SECRET
 
-T0 = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
+# Anchored to the wall clock: issued tokens are decoded against real time, so a fixed past
+# date makes T-AUTH-1 / D11 fail once the 12 h TTL has elapsed.
+T0 = datetime.now(UTC).replace(microsecond=0)
 
 
 def _login(

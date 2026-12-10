@@ -27,7 +27,7 @@ env:
 jobs:
   web-e2e-full:
     name: Web E2E full + visual regression · Playwright vs compose stack
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     env:
       E2E_BASE_URL: http://localhost:3000
