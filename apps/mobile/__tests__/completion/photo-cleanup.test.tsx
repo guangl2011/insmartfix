@@ -4,11 +4,7 @@ import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testi
 import { Linking } from 'react-native';
 import { COMPLETE_COPY } from '../../app/jobs/[id]/complete';
 import { appRoutes } from '../helpers/router';
-import {
-  createTestServices,
-  type TestServiceOptions,
-  type TestServices,
-} from '../helpers/services';
+import { createTestServices, type TestServiceOptions } from '../helpers/services';
 import { seedSession } from '../helpers/session';
 
 jest.setTimeout(30000);
