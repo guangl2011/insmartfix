@@ -25,6 +25,8 @@ import {
 
 export type SessionStatus = 'loading' | 'signedOut' | 'signedIn';
 
+export type ClearResult = { ok: true } | { ok: false; error: unknown };
+
 export type SignInResult =
   { ok: true } | { ok: false; reason: 'invalid' | 'rate_limited' | 'network' | 'server' };
 
@@ -34,8 +36,12 @@ export interface Session {
   /** Authenticated typed client; a 401 response signs the user out. */
   api: ApiClient;
   signIn(email: string, password: string): Promise<SignInResult>;
-  /** Clears the local session (the full sign-out with logout + wipe is in the Account screen). */
-  endSession(): Promise<void>;
+  /**
+   * Clears the LOCAL session only: drops the in-memory token at once, awaits the keychain delete,
+   * then reports signed out. Resolves `{ ok: false }` if the delete failed (retried next launch).
+   * The full sign-out (POST /auth/logout + drafts and queue wipe) is `signOut` in M5-T10.
+   */
+  clearLocalSession(): Promise<ClearResult>;
 }
 
 /** Token + 401 hook shared with the API client outside React's render data. */
@@ -70,16 +76,23 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
   // hook the client calls on a 401. Plain mutable state shared with the client, not render data.
   const [box] = useState(createTokenBox);
 
-  const endSession = useCallback(async () => {
+  const clearLocalSession = useCallback(async (): Promise<ClearResult> => {
+    // The token leaves memory first so no further call is authenticated while the keychain clears.
     box.set(null);
+    let result: ClearResult = { ok: true };
+    try {
+      await store.clear();
+    } catch (error) {
+      result = { ok: false, error };
+    }
     setSession(null);
     setStatus('signedOut');
-    await store.clear().catch(() => {});
+    return result;
   }, [store, box]);
 
   useEffect(() => {
-    box.onUnauthorized(() => void endSession());
-  }, [box, endSession]);
+    box.onUnauthorized(() => void clearLocalSession());
+  }, [box, clearLocalSession]);
 
   useEffect(() => {
     let live = true;
@@ -107,7 +120,10 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
     client.use({
       onResponse({ request, response }) {
         // Only an authenticated call can end the session (a failed login is just a 401 too).
-        if (response.status === 401 && request.headers.has('Authorization')) box.unauthorized();
+        // A late 401 for an old token must not end a newer session: the request's bearer has to
+        // still be the current token.
+        const sent = request.headers.get('Authorization');
+        if (response.status === 401 && sent && sent === `Bearer ${box.get()}`) box.unauthorized();
         return undefined;
       },
     });
@@ -149,8 +165,8 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
   );
 
   const value = useMemo<Session>(
-    () => ({ status, user: session?.user ?? null, api, signIn, endSession }),
-    [status, session, api, signIn, endSession],
+    () => ({ status, user: session?.user ?? null, api, signIn, clearLocalSession }),
+    [status, session, api, signIn, clearLocalSession],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
