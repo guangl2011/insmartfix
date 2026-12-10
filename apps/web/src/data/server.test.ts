@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createMockApi } from '@insmartfix/contracts/mocks';
 import { setupServer } from 'msw/node';
-import { fetchMe } from './server';
+import { fetchMe, fetchSchedule } from './server';
 import type { Upstream } from '../server/upstream';
 
 const API = 'http://api.test';
@@ -40,5 +40,28 @@ describe('fetchMe (server components resolve GET /me)', () => {
         Response.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 500 }),
     });
     expect(await fetchMe('tok', { upstream: boom })).toEqual({ kind: 'error' });
+  });
+});
+
+describe('fetchSchedule (FR-2.1)', () => {
+  const token = 'mock.00000000-0000-4000-8000-000000000300.0';
+
+  it('returns the contractor schedule with server_time', async () => {
+    const res = await fetchSchedule(token, { upstream });
+    expect(res.kind).toBe('ok');
+    if (res.kind === 'ok') {
+      expect(res.schedule.offers.length).toBeGreaterThan(0);
+      expect(typeof res.schedule.server_time).toBe('string');
+    }
+  });
+
+  it('is unauthenticated without a usable token, and an error when the API is down', async () => {
+    expect(await fetchSchedule(null, { upstream })).toEqual({ kind: 'unauthenticated' });
+    expect(await fetchSchedule('mock.nobody.0', { upstream })).toEqual({ kind: 'unauthenticated' });
+    const down = async (): Promise<Upstream> => ({
+      baseUrl: API,
+      fetch: () => Promise.reject(new TypeError('down')),
+    });
+    expect(await fetchSchedule(token, { upstream: down })).toEqual({ kind: 'error' });
   });
 });

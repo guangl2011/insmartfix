@@ -28,16 +28,18 @@ export interface StatusChipProps {
   label: string;
   tone?: ChipTone;
   className?: string;
+  'data-testid'?: string;
 }
 
 /**
  * Dispatch / lifecycle pill (design §7.1): neutral or brand tones with a text label, never a
  * reserved status color (NFR-4, T-INBOX-2).
  */
-export function StatusChip({ label, tone = 'neutral', className }: StatusChipProps) {
+export function StatusChip({ label, tone = 'neutral', className, ...rest }: StatusChipProps) {
   return (
     <span
       data-tone={tone}
+      data-testid={rest['data-testid']}
       className={cx(
         'inline-flex items-center rounded-lg border bg-surface-1 px-2.5 text-body-strong',
         tone === 'brand'
