@@ -96,6 +96,11 @@ describe('Login (FR-1.1, FR-1.5)', () => {
     expect(BAD_CREDENTIALS).toBe('Email or password is incorrect');
     expect(email).toHaveValue('marco@test.insmart.ai');
     expect(password).toHaveValue('wrong-password');
+    // Both fields point at the message and are marked invalid (WCAG 3.3.1).
+    for (const field of [email, password]) {
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field.getAttribute('aria-describedby')).toBe(screen.getByRole('alert').id);
+    }
     expect(email).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Sign in' })).toBeEnabled();
     expect(replace).not.toHaveBeenCalled();
@@ -151,6 +156,15 @@ describe('Login (FR-1.1, FR-1.5)', () => {
   it('T-AUTH-4: without JS the form posts, so a password can never land in the URL', () => {
     const { view } = setup();
     expect(view.container.querySelector('form')).toHaveAttribute('method', 'post');
+  });
+
+  it('T-A11Y-1: control borders use the >= 3:1 input token, not the decorative one', () => {
+    setup();
+    for (const el of [screen.getByLabelText('Email'), screen.getByLabelText('Password')]) {
+      expect(el).toHaveClass('border-border-input');
+      expect(el).not.toHaveClass('border-border-strong');
+      expect(el.className).not.toMatch(/placeholder/);
+    }
   });
 
   it('T-ERGO-1: the fields and the button are at least 44 px tall', () => {

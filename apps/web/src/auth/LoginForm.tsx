@@ -17,7 +17,7 @@ export interface LoginFormProps {
 }
 
 const FIELD =
-  'min-h-button w-full rounded-lg border border-border-strong bg-surface-2 px-4 text-body text-primary placeholder:text-muted';
+  'min-h-button w-full rounded-lg border border-border-input bg-surface-2 px-4 text-body text-primary';
 
 /**
  * Sign in (D§6.1, FR-1.1, FR-1.5). Enabled only when both fields are non-empty; disabled with a
@@ -94,6 +94,7 @@ export function LoginForm({ endpoint = '/api/auth/login', redirectTo = '/inbox' 
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             aria-invalid={failure === 'credentials' || undefined}
+            aria-describedby={failure === 'credentials' ? ids.error : undefined}
             className={cx(FIELD, focusRing)}
           />
         </div>
@@ -110,6 +111,7 @@ export function LoginForm({ endpoint = '/api/auth/login', redirectTo = '/inbox' 
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             aria-invalid={failure === 'credentials' || undefined}
+            aria-describedby={failure === 'credentials' ? ids.error : undefined}
             className={cx(FIELD, focusRing)}
           />
         </div>
