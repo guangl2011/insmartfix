@@ -3,9 +3,10 @@
 The identity gate has already classified the caller, but outside any lock. Here the dispatch row
 is locked (`SELECT … FOR UPDATE`) and the offeree binding is **re-asserted inside the lock**:
 `state = PENDING AND current_contractor_id = C AND candidate OFFERED AND sla_deadline > now`
-(§2.1 row 10). A miss is `409 OFFER_UNAVAILABLE` with no state change at all, and in particular
-no `reoffer_next()`. Exactly one accept can win a race: the winner flips the state under the lock
-and bumps `version`; everyone else re-reads the flipped row.
+(§2.1 row 10). A miss is `409 OFFER_UNAVAILABLE` and changes nothing, except that the caller's
+own due offer is expired and re-offered under this lock (FR-5.2, `lazy_expire_own`). Exactly one
+accept can win a race: the winner flips the state under the lock and bumps `version`; everyone
+else re-reads the flipped row.
 """
 
 from dataclasses import dataclass

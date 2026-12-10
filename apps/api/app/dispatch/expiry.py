@@ -42,8 +42,8 @@ def expire_locked(db: Session, dispatch: Dispatch, now: datetime) -> None:
                 DispatchCandidate.contractor_id == dispatch.current_contractor_id,
             )
             .with_for_update()
-        ).scalar_one()
-        if cand.state == "OFFERED":
+        ).scalar_one_or_none()  # a missing row must not wedge the sweeper; still re-offer
+        if cand is not None and cand.state == "OFFERED":
             cand.state = "EXPIRED"
         reoffer_next(db, dispatch, now)
     db.flush()

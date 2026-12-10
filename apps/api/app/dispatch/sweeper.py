@@ -53,4 +53,4 @@ class Sweeper:
                 if expired:
                     logger.info("sla sweep", extra={"expired": expired})
             except Exception as exc:  # keep sweeping; a DB blip must not kill the thread
-                logger.warning("sla sweep failed: %s", type(exc).__name__)
+                logger.exception("sla sweep failed: %s", type(exc).__name__)
