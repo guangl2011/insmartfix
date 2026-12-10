@@ -9,6 +9,12 @@ import {
 import { Button } from './Button';
 import { cx, focusRing } from './cx';
 
+/** Ids of the field-level error texts that the radio groups point to with `aria-describedby`. */
+export const COMPLETION_ERROR_IDS = {
+  failureCode: 'completion-error-failure_code',
+  matched: 'completion-error-actual_fault_matched',
+} as const;
+
 export interface CompletionFormProps {
   draft: CompletionDraft;
   /** Field errors to show (the screen decides when: touched fields, or all after Submit). */
@@ -96,11 +102,16 @@ export function CompletionForm({
       <fieldset disabled={disabled} className="m-0 flex min-w-0 flex-col gap-6 border-0 p-0">
         <section aria-labelledby={`${matchedId}-code`} className="flex flex-col gap-2">
           <h2 id={`${matchedId}-code`} className="m-0 text-headline text-primary">
-            Failure code
+            Failure code (required)
           </h2>
           {picker}
           {err('failure_code') ? (
-            <p role="alert" data-testid="error-failure_code" className="m-0 text-body text-primary">
+            <p
+              id={COMPLETION_ERROR_IDS.failureCode}
+              role="alert"
+              data-testid="error-failure_code"
+              className="m-0 text-body text-primary"
+            >
               <span aria-hidden="true">⚠ </span>
               {err('failure_code')}
             </p>
@@ -111,10 +122,11 @@ export function CompletionForm({
           role="radiogroup"
           aria-labelledby={`${matchedId}-m`}
           aria-invalid={!!err('actual_fault_matched') || undefined}
+          aria-describedby={err('actual_fault_matched') ? COMPLETION_ERROR_IDS.matched : undefined}
           className="flex flex-col gap-2"
         >
           <p id={`${matchedId}-m`} className="m-0 text-body-strong text-primary">
-            Did the fault match the brief?
+            Did the fault match the brief? (required)
           </p>
           <div className="flex gap-3">
             {([true, false] as const).map((v) => {
@@ -135,13 +147,14 @@ export function CompletionForm({
                   )}
                 >
                   {on ? '✓ ' : ''}
-                  {v ? 'Yes' : 'No'}
+                  {v ? 'Yes, matched' : 'No, different'}
                 </button>
               );
             })}
           </div>
           {err('actual_fault_matched') ? (
             <p
+              id={COMPLETION_ERROR_IDS.matched}
               role="alert"
               data-testid="error-actual_fault_matched"
               className="m-0 text-body text-primary"
@@ -162,7 +175,7 @@ export function CompletionForm({
             >
               <Field
                 name={`parts_used.${i}.description`}
-                label={`Part ${i + 1} description`}
+                label={`Part ${i + 1} description (required)`}
                 error={err(`parts_used.${i}.description`)}
               >
                 {({ id, describedBy, invalid }) => (
@@ -182,7 +195,7 @@ export function CompletionForm({
               </Field>
               <Field
                 name={`parts_used.${i}.qty`}
-                label={`Part ${i + 1} quantity`}
+                label={`Part ${i + 1} quantity (required)`}
                 error={err(`parts_used.${i}.qty`)}
               >
                 {({ id, describedBy, invalid }) => (
@@ -221,7 +234,7 @@ export function CompletionForm({
               onChange({ parts_used: [...draft.parts_used, { description: '', qty: 1 }] })
             }
           >
-            Add a part
+            Add part
           </Button>
           {err('parts_used') ? (
             <p role="alert" className="m-0 text-body text-primary">
@@ -240,7 +253,7 @@ export function CompletionForm({
 
         <Field
           name="notes"
-          label="Notes (optional)"
+          label="Root cause / notes"
           error={err('notes')}
           hint={`${draft.notes.length} of ${L.notesMax}`}
         >
@@ -259,7 +272,11 @@ export function CompletionForm({
           )}
         </Field>
 
-        <Field name="technician_id" label="Technician" error={err('technician_id')}>
+        <Field
+          name="technician_id"
+          label="Who did the work? (required)"
+          error={err('technician_id')}
+        >
           {({ id, describedBy, invalid }) => (
             <input
               id={id}
@@ -293,7 +310,12 @@ function LaborField({
   onBlur?: (f: string) => void;
 }) {
   return (
-    <Field name="labor_hours" label="Labor hours" error={error} hint="In quarter hours, up to 24.">
+    <Field
+      name="labor_hours"
+      label="Labor hours (required)"
+      error={error}
+      hint="In quarter hours, up to 24."
+    >
       {({ id, describedBy, invalid }) => (
         <input
           id={id}

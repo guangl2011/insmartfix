@@ -6,6 +6,7 @@ import { orderFailureCodes, validateCompletion } from '@insmartfix/core';
 import type { WorkOrderDetail } from '@insmartfix/contracts';
 import {
   Banner,
+  COMPLETION_ERROR_IDS,
   CompletionForm,
   FailureCodePicker,
   Skeleton,
@@ -13,7 +14,7 @@ import {
   Toast,
 } from '@insmartfix/ui-web';
 import type { BrowserApiOptions } from '../data/browser';
-import { TopBar, useMe } from '../shell';
+import { TopBar, useMe, useOnline } from '../shell';
 import { useCompletionDraft } from './useCompletionDraft';
 import { useFailureCodes } from './useFailureCodes';
 
@@ -21,8 +22,9 @@ export const COMPLETION_COPY = {
   title: 'Complete job',
   saved: 'Draft saved on this device.',
   saveFailed: "Couldn't save the draft on this device.",
-  restored: 'Restored your saved draft.',
-  hint: 'Saved as you type. Sending the report comes next.',
+  restored: 'Restored your draft.',
+  hint: 'Saved as you type on this device.',
+  offline: "You're offline. Your entries are saved on this device.",
 } as const;
 
 /**
@@ -40,6 +42,7 @@ export function CompletionScreen({
 }) {
   const router = useRouter();
   const me = useMe();
+  const online = useOnline();
   const toLogin = useCallback(() => router.replace('/login'), [router]);
   const { draft, restored, update, saveNow } = useCompletionDraft(
     me.user_id,
@@ -83,13 +86,18 @@ export function CompletionScreen({
           <Link
             href={`/jobs/${detail.wo_id}`}
             data-testid="completion-back"
+            aria-label="Back to the job"
             className="inline-flex min-h-tap min-w-tap items-center text-body-strong text-primary"
           >
-            Back
+            ‹ Back
           </Link>
         }
       />
       <main className="flex flex-col gap-4 p-4 pb-32">
+        <Banner
+          data-testid="completion-offline"
+          message={online ? null : COMPLETION_COPY.offline}
+        />
         <p className="m-0 text-body text-secondary" data-testid="completion-job">
           {detail.asset.name} · {detail.site.name}
         </p>
@@ -125,6 +133,12 @@ export function CompletionScreen({
                   failed={failure.status === 'error'}
                   onRetry={failure.retry}
                   invalid={!!shown.failure_code}
+                  describedBy={shown.failure_code ? COMPLETION_ERROR_IDS.failureCode : undefined}
+                  offline={!online}
+                  onUseTyped={(code) => {
+                    update({ failure_code: code });
+                    touch('failure_code');
+                  }}
                 />
               }
             />

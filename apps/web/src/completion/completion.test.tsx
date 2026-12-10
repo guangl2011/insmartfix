@@ -103,7 +103,7 @@ beforeEach(() => {
 
 const draftRaw = () => window.localStorage.getItem(`draft:u1:${WO}`);
 
-describe('T-COMP-1: the form (FR-7.1)', () => {
+describe('T-COMP-1, T-COMP-2: the form, validation and predicted code first (FR-7.1, FR-7.4)', () => {
   it('shows a skeleton first, then the form with the predicted code first as "Confirm: ..."', async () => {
     setup();
     expect(screen.getByTestId('completion-skeleton')).toBeInTheDocument();
@@ -186,7 +186,7 @@ describe('T-COMP-1: the form (FR-7.1)', () => {
   });
 });
 
-describe('T-COMP-2: autosave and restore (FR-7.2)', () => {
+describe('T-COMP-3: the draft survives (FR-7.2)', () => {
   it('saves 300 ms after typing stops, and a reopened screen restores it with a notice', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
@@ -247,7 +247,7 @@ describe('T-COMP-2: autosave and restore (FR-7.2)', () => {
   });
 });
 
-describe('T-COMP-3: the failure-code list (FR-7.1)', () => {
+describe('failure-code list: loading, error, reconnect (FR-7.1)', () => {
   it('a failed load shows an error with Retry; Retry loads the list', async () => {
     let fail = true;
     const { user } = setup({
@@ -289,5 +289,61 @@ describe('T-COMP-3: the failure-code list (FR-7.1)', () => {
   it('a 401 goes to /login', async () => {
     setup({ codes: () => new Response(null, { status: 401 }) });
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
+  });
+});
+
+describe('copy, required marks, offline and the typed-code fallback (ux gate P2)', () => {
+  it('uses the mobile copy and marks required fields', async () => {
+    setup();
+    await screen.findByTestId('technician');
+    expect(screen.getByTestId('matched-yes')).toHaveTextContent('Yes, matched');
+    expect(screen.getByTestId('matched-no')).toHaveTextContent('No, different');
+    expect(screen.getByTestId('add-part')).toHaveTextContent('Add part');
+    expect(screen.getByLabelText('Root cause / notes')).toBeInTheDocument();
+    expect(screen.getByLabelText('Labor hours (required)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Who did the work? (required)')).toBeInTheDocument();
+    expect(screen.getByText('Failure code (required)')).toBeInTheDocument();
+    expect(screen.getByText(/Did the fault match the brief\? \(required\)/)).toBeInTheDocument();
+    expect(screen.getByTestId('completion-back')).toHaveAccessibleName('Back to the job');
+    expect(screen.getByTestId('completion-back')).toHaveTextContent('‹ Back');
+    expect(screen.getByTestId('action-hint')).toHaveTextContent(
+      'Saved as you type on this device.',
+    );
+  });
+
+  it('says so when offline, and the entries still save', async () => {
+    const { user } = setup({ online: false });
+    expect(screen.getByTestId('completion-offline')).toHaveTextContent(
+      "You're offline. Your entries are saved on this device.",
+    );
+    await screen.findByTestId('technician');
+    await user.click(screen.getByTestId('action-primary'));
+    expect(await screen.findByText(COMPLETION_COPY.saved)).toBeInTheDocument();
+  });
+
+  it('points the matched group at its error text once it has been left unanswered', async () => {
+    const { user } = setup();
+    await screen.findByTestId('failure-code-RTU-FAN');
+    const group = screen.getByRole('radiogroup', { name: /Did the fault match/ });
+    expect(group).not.toHaveAttribute('aria-describedby');
+    screen.getByTestId('matched-yes').focus();
+    await user.tab();
+    const err = await screen.findByTestId('error-actual_fault_matched');
+    expect(group).toHaveAttribute('aria-describedby', err.id);
+  });
+
+  it('offline with no catalog: says codes need a connection once and lets the contractor type the code', async () => {
+    const { user } = setup({
+      online: false,
+      codes: () => Promise.reject(new TypeError('offline')),
+    });
+    expect(await screen.findByTestId('failure-code-error')).toHaveTextContent(
+      'Codes need a connection once. Type the code you found.',
+    );
+    await user.type(screen.getByTestId('failure-code-search'), 'RTU-FAN');
+    await user.click(screen.getByTestId('failure-code-typed'));
+    expect(screen.getByTestId('failure-code-typed-chosen')).toHaveTextContent('✓ Code: RTU-FAN');
+    await user.click(screen.getByTestId('action-primary'));
+    await waitFor(() => expect(draftRaw()).toContain('RTU-FAN'));
   });
 });

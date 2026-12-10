@@ -5,6 +5,8 @@ import { Button } from './Button';
 import { cx, focusRing } from './cx';
 import { Skeleton } from './Skeleton';
 
+export const FAILURE_CODES_OFFLINE = 'Codes need a connection once. Type the code you found.';
+
 export interface FailureCodePickerProps {
   options: readonly FailureCodeOption[];
   value: string | null;
@@ -19,6 +21,10 @@ export interface FailureCodePickerProps {
   /** Id of the field-level error text, if any. */
   describedBy?: string;
   invalid?: boolean;
+  /** No catalog is available at all and the device is offline (message and typed fallback). */
+  offline?: boolean;
+  /** Offline with no catalog: the contractor may type the code they found. */
+  onUseTyped?: (code: string) => void;
 }
 
 /**
@@ -37,6 +43,8 @@ export function FailureCodePicker({
   onRetry,
   describedBy,
   invalid,
+  offline,
+  onUseTyped,
 }: FailureCodePickerProps) {
   const id = useId();
   return (
@@ -68,12 +76,29 @@ export function FailureCodePicker({
           className="flex flex-col gap-2 rounded-lg border border-border-input p-3"
         >
           <p role="alert" className="m-0 text-body text-primary">
-            Couldn&apos;t load the failure codes.
+            {offline ? FAILURE_CODES_OFFLINE : "Couldn't load the failure codes."}
           </p>
           {onRetry ? (
             <Button variant="secondary" onClick={onRetry} data-testid="failure-code-retry">
               Retry
             </Button>
+          ) : null}
+          {onUseTyped && query.trim() ? (
+            <Button
+              variant="secondary"
+              data-testid="failure-code-typed"
+              onClick={() => onUseTyped(query.trim())}
+            >
+              {`Use code "${query.trim()}"`}
+            </Button>
+          ) : null}
+          {value ? (
+            <p
+              data-testid="failure-code-typed-chosen"
+              className="m-0 text-body-strong text-primary"
+            >
+              ✓ Code: {value}
+            </p>
           ) : null}
         </div>
       ) : options.length === 0 ? (

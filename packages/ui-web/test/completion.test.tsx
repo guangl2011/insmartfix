@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { emptyCompletionDraft, type CompletionDraft } from '@insmartfix/core';
-import { CompletionForm, FailureCodePicker } from '../src';
+import { COMPLETION_ERROR_IDS, CompletionForm, FailureCodePicker } from '../src';
 import { axeViolations } from './axe';
 
 const OPTIONS = [
@@ -73,6 +73,13 @@ describe('CompletionForm', () => {
     expect(screen.getByTestId('error-failure_code')).toBeInTheDocument();
     expect(screen.getByTestId('error-actual_fault_matched')).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
+    expect(screen.getByRole('radiogroup', { name: /Did the fault match/ })).toHaveAttribute(
+      'aria-describedby',
+      COMPLETION_ERROR_IDS.matched,
+    );
+    expect(document.getElementById(COMPLETION_ERROR_IDS.failureCode)).toHaveTextContent(
+      'Choose the failure code',
+    );
     await userEvent.click(screen.getByTestId('matched-no'));
     expect(onChange).toHaveBeenCalledWith({ actual_fault_matched: false });
     await userEvent.type(screen.getByTestId('notes'), 'x');

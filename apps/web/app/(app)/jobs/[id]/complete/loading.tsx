@@ -6,7 +6,7 @@ import { TopBar } from '@/src/shell';
 export default function JobLoading() {
   return (
     <>
-      <TopBar title="Work order" leading={<BackLink />} />
+      <TopBar title="Complete job" leading={<BackLink />} />
       <main data-testid="detail-skeleton" className="flex flex-col gap-4 p-4">
         <p role="status" className="sr-only">
           Loading the form

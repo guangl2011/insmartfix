@@ -375,7 +375,7 @@ describe('stale copies are read-only (ux gate P2)', () => {
 });
 
 describe('disabled lifecycle primaries explain themselves (ux gate P2)', () => {
-  it('Start completion is enabled, has no hint, and opens the completion form (T-COMP-1)', async () => {
+  it('Start completion is enabled, has no hint, and opens the completion form', async () => {
     const { user } = setup(
       full({ dispatch_state: 'IN_PROGRESS', lifecycle_stage: 'ARRIVED' } as never),
     );

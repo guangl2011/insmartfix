@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { seriousViolations } from './axe';
 
-// M4-T9. Opens the completion form of any accepted or in-progress job and skips when none is left.
+// M4-T9 (T-COMP-3 on web). Opens the completion form of any accepted or in-progress job and skips when none is left.
 const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
 const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 
@@ -15,7 +15,7 @@ test.describe('Completion form', () => {
     expect(res.status()).toBe(200);
   });
 
-  test('T-COMP-1, T-COMP-2: fill the form, reload, and the draft is restored', async ({ page }) => {
+  test('T-COMP-3: fill the form, reload, and the draft is restored', async ({ page }) => {
     await page.goto('/inbox');
     const active = page.getByRole('region', { name: /Active/ }).getByRole('link');
     test.skip((await active.count()) === 0, 'no active job in this run');
@@ -32,7 +32,7 @@ test.describe('Completion form', () => {
 
     await page.reload();
     await expect(page.getByTestId('notes')).toHaveValue(note);
-    await expect(page.getByTestId('draft-restored')).toContainText('Restored your saved draft.');
+    await expect(page.getByTestId('draft-restored')).toContainText('Restored your draft.');
     expect(await seriousViolations(page)).toEqual([]);
   });
 });
