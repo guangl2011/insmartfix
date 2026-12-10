@@ -276,7 +276,9 @@ export default function JobScreen() {
                   ? () => void accept()
                   : stageFor(action.kind)
                     ? () => setConfirmStage(stageFor(action.kind))
-                    : undefined
+                    : action.kind === 'complete'
+                      ? () => router.push({ pathname: '/jobs/[id]/complete', params: { id } })
+                      : undefined
               }
               onDecline={isOffer ? () => setDeclineOpen(true) : undefined}
             />

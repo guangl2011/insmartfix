@@ -9,6 +9,7 @@
 import { createDraftStore, queueKey, type StoragePort } from '@insmartfix/core';
 import type { ApiClient } from '@insmartfix/contracts';
 import type { ClearResult } from '../auth';
+import { detailCachePrefix } from '../detail/useWorkOrder';
 
 export interface SignOutDeps {
   api: ApiClient;
@@ -49,6 +50,8 @@ export async function wipeUserData(storage: StoragePort, userId: string): Promis
     await store.dispose();
   }
   // The queue key and any `:corrupt:` copies beside it.
+  // The cached work orders (packets) of this user (FR-3.8).
+  for (const k of await storage.keys(detailCachePrefix(userId))) await storage.delete(k);
   // Exact key plus `:`-suffixed copies. A bare prefix would also match another user's key
   // (`queue:u1` vs `queue:u10`).
   const base = queueKey(userId);
