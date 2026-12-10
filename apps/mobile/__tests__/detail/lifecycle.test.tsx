@@ -25,7 +25,7 @@ describe('lifecycle (M5-T7)', () => {
     const t = await openJob(WO.accepted);
     expect(wo(t, WO.accepted).events).toHaveLength(0);
     expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName(
-      'Progress: Accepted, not yet en route',
+      /Accepted, not yet en route/,
     );
 
     await fireEvent.press(primary()); // opens the confirm; nothing is written yet
@@ -35,7 +35,7 @@ describe('lifecycle (M5-T7)', () => {
     await waitFor(() => expect(wo(t, WO.accepted).events).toHaveLength(1));
     expect(wo(t, WO.accepted).events[0]).toMatchObject({ type: 'ADVANCE', stage: 'EN_ROUTE' });
     await waitFor(() =>
-      expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName('Progress: En route'),
+      expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName(/Step 1 of 3: En route/),
     );
     expect(screen.getByTestId('detail-state')).toHaveAccessibleName('Status: En route');
     expect(primary()).toHaveAccessibleName('Mark arrived');
@@ -71,7 +71,7 @@ describe('lifecycle (M5-T7)', () => {
     await waitFor(() => expect(screen.queryByTestId('undo-bar')).toBeNull());
     await waitFor(() => expect(primary()).toHaveAccessibleName('Mark en route'));
     expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName(
-      'Progress: Accepted, not yet en route',
+      /Accepted, not yet en route/,
     );
   });
 
@@ -91,10 +91,42 @@ describe('lifecycle (M5-T7)', () => {
     await waitFor(() => expect(screen.queryByTestId('undo-bar')).toBeNull());
   });
 
+  it('T-LIFE-2 a failed Undo keeps the bar so it can be retried within the window', async () => {
+    const t = await openJob(WO.accepted);
+    await fireEvent.press(primary());
+    await fireEvent.press(await screen.findByTestId('lifecycle-confirm-button'));
+    await screen.findByTestId('undo-bar');
+    t.mock.scenarios.failNext(503, 1, { path: '/transition' });
+    await fireEvent.press(screen.getByTestId('undo-button'));
+    expect(await screen.findByText(DETAIL_COPY.actionFailed)).toBeOnTheScreen();
+    expect(screen.getByTestId('undo-bar')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('undo-button'));
+    await waitFor(() => expect(wo(t, WO.accepted).events).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('undo-bar')).toBeNull());
+  });
+
+  it('the tracker names the step and shows Complete once the job is completed', async () => {
+    const t = createTestServices();
+    seedSession(t.mock);
+    wo(t, WO.arrived).state = 'COMPLETED';
+    await renderRouter(appRoutes(t.services), { initialUrl: `/jobs/${WO.arrived}` });
+    await screen.findByTestId('detail-header');
+    expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName(
+      /Step 3 of 3: Complete\. Steps: En route, Arrived, Complete/,
+    );
+    expect(screen.getByText('✓ Complete')).toBeOnTheScreen();
+  });
+
+  it('the current step is marked by a glyph, not a chip or color', async () => {
+    await openJob(WO.arrived);
+    expect(screen.getByText('● Arrived')).toBeOnTheScreen();
+    expect(screen.getByText('✓ En route')).toBeOnTheScreen();
+  });
+
   it('T-LIFE-4 a stage advanced on another device shows after a refresh', async () => {
     const t = await openJob(WO.accepted);
     expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName(
-      'Progress: Accepted, not yet en route',
+      /Accepted, not yet en route/,
     );
     const w = wo(t, WO.accepted);
     w.events.push({
@@ -111,7 +143,7 @@ describe('lifecycle (M5-T7)', () => {
       t.visibility.set(true);
     });
     await waitFor(() =>
-      expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName('Progress: En route'),
+      expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName(/Step 1 of 3: En route/),
     );
     expect(primary()).toHaveAccessibleName('Mark arrived');
   });

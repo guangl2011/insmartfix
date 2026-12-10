@@ -1,7 +1,6 @@
 /** En route → Arrived → Complete (design §6.5). The current stage is a brand chip; never a status color. */
 import { StyleSheet, View } from 'react-native';
-import { useTheme } from '../theme';
-import { AppText, StatusChip } from '../ui';
+import { AppText } from '../ui';
 import type { LifecycleStage } from './lifecycle';
 
 const STEPS = [
@@ -20,34 +19,33 @@ export function currentStep(stage: LifecycleStage | null | undefined, completed:
 }
 
 export function LifecycleTracker({ stage, completed = false }: LifecycleTrackerProps) {
-  const theme = useTheme();
   const current = currentStep(stage, completed);
   const reached = current ? STEPS.findIndex((s) => s.key === current) : -1;
+  const names = STEPS.map((s) => s.label).join(', ');
+  const label =
+    reached < 0
+      ? `Accepted, not yet en route. Steps: ${names}`
+      : `Step ${reached + 1} of ${STEPS.length}: ${STEPS[reached]!.label}. Steps: ${names}`;
   return (
-    <View
-      testID="lifecycle-tracker"
-      accessible
-      accessibilityLabel={`Progress: ${
-        current ? STEPS.find((s) => s.key === current)!.label : 'Accepted, not yet en route'
-      }`}
-      style={styles.row}
-    >
-      {STEPS.map((s, i) => (
-        <View key={s.key} style={styles.step}>
-          {i === reached ? (
-            <StatusChip label={s.label} tone="brand" testID={`lifecycle-${s.key}`} />
-          ) : (
-            <AppText tone={i < reached ? 'primary' : 'secondary'} testID={`lifecycle-${s.key}`}>
-              {i < reached ? `✓ ${s.label}` : s.label}
+    <View testID="lifecycle-tracker" accessible accessibilityLabel={label} style={styles.row}>
+      {STEPS.map((s, i) => {
+        // Not color: a glyph and weight mark the state (done / current / upcoming).
+        const done = i < reached || (completed && i === reached);
+        const here = i === reached && !completed;
+        return (
+          <View key={s.key} style={styles.step}>
+            <AppText
+              variant={here ? 'bodyStrong' : 'body'}
+              tone={here || done ? 'primary' : 'secondary'}
+              testID={`lifecycle-${s.key}`}
+            >
+              {done ? '✓ ' : here ? '● ' : ''}
+              {s.label}
             </AppText>
-          )}
-          {i < STEPS.length - 1 ? (
-            <AppText tone="secondary" style={{ color: theme.colors.textSecondary }}>
-              →
-            </AppText>
-          ) : null}
-        </View>
-      ))}
+            {i < STEPS.length - 1 ? <AppText tone="secondary">→</AppText> : null}
+          </View>
+        );
+      })}
     </View>
   );
 }

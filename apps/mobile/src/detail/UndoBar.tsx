@@ -1,6 +1,6 @@
 /** Brief Undo affordance right after an advance (design §6.5, T-LIFE-2): 10 s, then it goes away. */
 import { useEffect } from 'react';
-import { AccessibilityInfo, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useServices } from '../data';
 import { useTheme } from '../theme';
 import { AppText, Button } from '../ui';
@@ -18,7 +18,6 @@ export function UndoBar({ message, busy, onUndo, onExpire }: UndoBarProps) {
   const theme = useTheme();
   const { clock } = useServices();
   useEffect(() => {
-    AccessibilityInfo.announceForAccessibility?.(`${message}. Undo available for 10 seconds.`);
     const h = clock.setTimeout(onExpire, UNDO_MS);
     return () => clock.clearTimeout(h);
   }, [clock, message, onExpire]);
@@ -32,12 +31,12 @@ export function UndoBar({ message, busy, onUndo, onExpire }: UndoBarProps) {
       ]}
     >
       <AppText variant="bodyStrong" style={styles.msg}>
-        {message}
+        {message}. Undo for 10 s
       </AppText>
       <Button
         label="Undo"
         testID="undo-button"
-        accessibilityLabel="Undo, logs a correction"
+        accessibilityLabel="Undo, within 10 seconds, logs a correction"
         busy={busy}
         onPress={onUndo}
       />

@@ -46,7 +46,7 @@ export const DETAIL_COPY = {
     EN_ROUTE: 'Marked en route',
     ARRIVED: 'Marked arrived',
   } as Record<LifecycleStage, string>,
-  confirmBody: 'This is logged to the job record.',
+  confirmBody: 'This is logged.',
 } as const;
 
 function goToInbox() {
@@ -113,7 +113,6 @@ export default function JobScreen() {
     if (!detail) return;
     setDetail({
       ...detail,
-      dispatch_state: stage ? 'IN_PROGRESS' : detail.dispatch_state,
       lifecycle_stage: stage,
       lifecycle_history: history,
     });
@@ -133,6 +132,7 @@ export default function JobScreen() {
     if (out.kind === 'ok') {
       applyTransition(out.stage, out.history);
       setUndo({ eventId: out.eventId, message: DETAIL_COPY.logged[target] });
+      void retry(); // the server decides dispatch_state; refetch it (the stage is already shown)
     } else if (out.kind === 'conflict') {
       setToast(DETAIL_COPY.conflict);
       void retry();
@@ -144,12 +144,15 @@ export default function JobScreen() {
     setUndoing(true);
     const out = await lifecycle.undo(detail.wo_id, undo.eventId);
     setUndoing(false);
-    setUndo(null);
-    if (out.kind === 'ok') applyTransition(out.stage, out.history);
-    else if (out.kind === 'conflict') {
+    if (out.kind === 'ok') {
+      setUndo(null);
+      applyTransition(out.stage, out.history);
+      void retry();
+    } else if (out.kind === 'conflict') {
+      setUndo(null);
       setToast(DETAIL_COPY.conflict);
       void retry();
-    } else setToast(DETAIL_COPY.actionFailed);
+    } else setToast(DETAIL_COPY.actionFailed); // keep the bar: retry until the 10 s window ends
   };
 
   const decline = async (body: { reason?: DeclineReason; note?: string }) => {
@@ -231,8 +234,13 @@ export default function JobScreen() {
                 label={dispatchLabel(detail.dispatch_state, detail.lifecycle_stage)}
                 testID="detail-state"
               />
-              {detail.dispatch_state === 'ACCEPTED' || detail.dispatch_state === 'IN_PROGRESS' ? (
-                <LifecycleTracker stage={detail.lifecycle_stage} />
+              {detail.dispatch_state === 'ACCEPTED' ||
+              detail.dispatch_state === 'IN_PROGRESS' ||
+              detail.dispatch_state === 'COMPLETED' ? (
+                <LifecycleTracker
+                  stage={detail.lifecycle_stage}
+                  completed={detail.dispatch_state === 'COMPLETED'}
+                />
               ) : null}
               <AppText tone="secondary">
                 {matchLabel(detail.match_score)} · {detail.match_reason}
