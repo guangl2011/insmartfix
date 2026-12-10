@@ -6,6 +6,7 @@ idempotency replay check → rule check → append through `MemorySeam` → disp
 second undo of the same event also trips the partial unique index on `corrects_event_id`.
 """
 
+from dataclasses import replace
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -69,10 +70,13 @@ def transition(
         if e.type in LIFECYCLE_TYPES
     ]
     completed = dispatch.state == "COMPLETED"
+    # `now` was read before this request waited for the row lock; never stamp an event earlier than
+    # one a concurrent request already committed, or the (at, id) fold would reorder the history.
+    at = max([now, *(e.at for e in events)])
     try:
         if body.action is TransitionAction.ADVANCE:
             stage = check_advance(events, body.stage.value if body.stage else None, completed)
-            new = NewEvent(wo.tenant_id, wo.asset_id, wo_id, "ADVANCE", actor_user_id, now, stage)
+            new = NewEvent(wo.tenant_id, wo.asset_id, wo_id, "ADVANCE", actor_user_id, at, stage)
         else:
             target = undo_target(events, body.corrects_event_id, actor_user_id, completed)
             new = NewEvent(
@@ -81,22 +85,24 @@ def transition(
                 wo_id,
                 "CORRECTION",
                 actor_user_id,
-                now,
+                at,
                 corrects_event_id=target.id,
             )
     except TransitionRefusedError:
         raise _refused() from None
     if idem is not None:
-        new = NewEvent(**{**new.__dict__, "idempotency_key": scoped_event_key(idem)})
+        new = replace(new, idempotency_key=scoped_event_key(idem))
     try:
         with db.begin_nested():
             event_id = seam.append(new)
-    except IntegrityError:
-        raise _refused() from None  # e.g. this advance was corrected concurrently
+    except IntegrityError as exc:
+        if "uq_memory_events_corrects_once" not in str(exc.orig):
+            raise
+        raise _refused() from None  # this advance was corrected concurrently
     if new.type == "ADVANCE" and dispatch.state == "ACCEPTED":
         dispatch.state = "IN_PROGRESS"
         dispatch.version += 1
-        dispatch.updated_at = now
+        dispatch.updated_at = at
     db.flush()
     history = lifecycle_history(db, wo_id)
     stage_now = fold(as_rows([_view(h) for h in history])).stage

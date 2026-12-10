@@ -244,3 +244,27 @@ def test_T_IDEM_1_transition_keys_are_scoped(
     replay = _ok(_post(api, marco_wo, EN_ROUTE, m, key=key))
     assert replay.event_id == marco.event_id
     assert len(_events(app_engine, marco_wo)) == 1
+
+
+def test_T_LIFE_3_event_time_never_precedes_an_earlier_committed_event(
+    api: TestClient, t: Tenant, app_engine: Engine
+) -> None:
+    """A request that read its clock before waiting on the lock must not reorder the history."""
+    from datetime import timedelta
+
+    from app.clock import clock, wall_now
+
+    m = t.contractors["marco"]
+    wo = _job(app_engine, t)
+    clock.enable_fake(True)
+    try:
+        clock.set(wall_now() + timedelta(minutes=5))
+        _ok(_post(api, wo, EN_ROUTE, m))
+        clock.set(wall_now())  # earlier than the committed EN_ROUTE
+        res = _ok(_post(api, wo, ARRIVED, m))
+    finally:
+        clock.enable_fake(False)
+    assert res.lifecycle_stage == "ARRIVED"
+    rows = _events(app_engine, wo)
+    assert [r["stage"] for r in rows] == ["EN_ROUTE", "ARRIVED"]
+    assert rows[1]["at"] >= rows[0]["at"]
