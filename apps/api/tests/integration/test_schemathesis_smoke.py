@@ -43,7 +43,9 @@ schema = schemathesis.pytest.from_fixture("api_schema")
 
 
 @schema.parametrize()
-@settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
+# `derandomize` makes the generated requests a pure function of the schema, so a failure is the
+# same failure on every run (and in CI) instead of a once-in-N-runs flake.
+@settings(max_examples=8, deadline=None, derandomize=True, suppress_health_check=list(HealthCheck))
 def test_every_operation_conforms_to_its_schema(
     case: schemathesis.Case[Any], auth: dict[str, str]
 ) -> None:
@@ -53,3 +55,26 @@ def test_every_operation_conforms_to_its_schema(
         checks=[status_code_conformance, content_type_conformance, response_schema_conformance],
     )
     assert response.status_code < 500 or response.status_code == 501
+
+
+@pytest.mark.parametrize("email", ["a\u0000b@x.example", "a\ud800@x.example", "a\u0007@x.example"])
+def test_T_AUTH_1_login_with_unstorable_text_is_422_not_500(migrated_db: None, email: str) -> None:
+    """Root cause of the once-in-N login flake in the fuzz run: the generator sometimes produced
+    an email with a NUL or lone surrogate, which Postgres cannot store, and the login lookup
+    answered 500. Request bodies now reject such text with 422 (FreeTextRequestModel), and this
+    pins the case so it never depends on what the generator happens to draw."""
+    import json
+    import secrets
+
+    from fastapi.testclient import TestClient
+
+    url = normalize_database_url(os.environ["DATABASE_URL"])
+    with TestClient(create_app(make_settings(url, env="ci"))) as client:
+        res = client.post(
+            "/v1/auth/login",
+            content=json.dumps({"email": email, "password": secrets.token_urlsafe(12)}).encode(
+                "ascii"
+            ),
+            headers={"Content-Type": "application/json"},
+        )
+    assert res.status_code == 422, res.text
