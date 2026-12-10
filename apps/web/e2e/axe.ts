@@ -1,7 +1,8 @@
 import { createRequire } from 'node:module';
 import type { Page } from '@playwright/test';
 
-const require = createRequire(import.meta.url);
+// Playwright loads specs as CommonJS (no `import.meta`); resolve from the package root it runs in.
+const require = createRequire(`${process.cwd()}/package.json`);
 
 /** axe-core on the current page: serious/critical violations (TEST_PLAN: axe in every e2e). */
 export async function seriousViolations(page: Page) {
