@@ -92,6 +92,16 @@ describe('login (M5-T3)', () => {
     expect(screen.getByLabelText('Password').props.value).toBe('pw');
   });
 
+  it('T-AUTH-5 a failed keychain write does not sign in and keeps the fields', async () => {
+    await openLogin();
+    (SecureStore.setItemAsync as jest.Mock).mockRejectedValueOnce(new Error('keychain'));
+    await fill('marco@test.insmart.ai', 'pw');
+    await fireEvent.press(signInButton());
+    expect(await screen.findByText(LOGIN_COPY.server)).toBeOnTheScreen();
+    expect(screen).toHavePathname('/login');
+    expect(screen.getByLabelText('Password').props.value).toBe('pw');
+  });
+
   it('T-AUTH-5 the token is stored only in the secure store (device-only), never AsyncStorage or logs', async () => {
     const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((k) =>
       jest.spyOn(console, k),

@@ -128,7 +128,12 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
           expires_at: res.data.expires_at,
           user: res.data.user,
         };
-        await store.save(s);
+        try {
+          await store.save(s);
+        } catch {
+          // Keychain write failed: do not run an unpersisted session; report it and keep the form.
+          return { ok: false, reason: 'server' };
+        }
         box.set(s.access_token);
         setSession(s);
         setStatus('signedIn');
