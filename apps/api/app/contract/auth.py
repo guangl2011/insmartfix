@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.contract.common import RequestModel, ServerTimed
+from app.contract.common import FreeTextRequestModel, ServerTimed
 
 
 class Role(StrEnum):
@@ -15,7 +15,7 @@ class Role(StrEnum):
     FM = "fm"
 
 
-class LoginRequest(RequestModel):
+class LoginRequest(FreeTextRequestModel):
     email: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=1024)
 

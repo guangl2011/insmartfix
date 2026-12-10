@@ -15,7 +15,7 @@ One transaction, serialised per WO by `SELECT … FOR UPDATE` on the dispatch ro
 The predicted code is never written to `failure_code`: only the submitted one is.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -62,6 +62,10 @@ def complete(
     if dispatch.state == "COMPLETED":
         raise ApiError(409, ErrorCode.ALREADY_COMPLETED)
 
+    seam = PostgresMemorySeam(db)
+    # `now` was read before this request waited for the lock: never stamp earlier than a committed
+    # event (strictly later, so the (at, id) order never ties), as `transition()` does.
+    now = max([now, *(e.at + timedelta(microseconds=1) for e in seam.list(wo_id))])
     wo = db.get_one(WorkOrder, wo_id)
     asset = db.get_one(Asset, wo.asset_id)
     groups = component_groups(db, asset.subtype)
@@ -92,7 +96,7 @@ def complete(
             notes=body.notes,
             technician_id=body.technician_id,
             photo_ids=list(body.photo_ids),
-            idempotency_key=idem.key if idem is not None else None,
+            idempotency_key=scoped_event_key(idem) if idem is not None else None,
             submitted_at=now,
         )
     )
@@ -108,7 +112,7 @@ def complete(
         groups=groups,
         at=now,
     )
-    PostgresMemorySeam(db).append(
+    seam.append(
         NewEvent(
             wo.tenant_id,
             wo.asset_id,

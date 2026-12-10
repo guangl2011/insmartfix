@@ -11,7 +11,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.contract.common import RequestModel, ServerTimed
+from app.contract.common import FreeTextRequestModel, RequestModel, ServerTimed
 from app.contract.schedule import FailureRisk, LifecycleStage, OfferSummary
 
 
@@ -149,13 +149,13 @@ class PhotoResponse(ServerTimed):
     photo_id: UUID
 
 
-class PartUsed(RequestModel):
+class PartUsed(FreeTextRequestModel):
     part_code: str | None = Field(default=None, max_length=64)
     description: str = Field(min_length=1, max_length=200)
     qty: int = Field(ge=1, le=999)
 
 
-class CompletionReport(RequestModel):
+class CompletionReport(FreeTextRequestModel):
     """`POST /workorders/{wo}/complete` body (FR-7.1). Bounds per D10 M-8.
 
     Server-only values (`label`, `actor`, `at`, predicted code) are never accepted from the body.

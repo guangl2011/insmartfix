@@ -4,18 +4,45 @@ Contract rule (IMPLEMENTATION_PLAN §0 rule 1): any change to a request/response
 models in `app/contract/`, re-exports `packages/contracts/openapi.json` and stays additive in `/v1`.
 """
 
+import unicodedata
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import Header
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class RequestModel(BaseModel):
     """Base for every request body. Unknown fields → 422 (D10 M-8, mass assignment)."""
 
     model_config = ConfigDict(extra="forbid")
+
+
+_ALLOWED_CONTROL = frozenset("\n\r\t")
+
+
+def _has_control_char(value: str) -> bool:
+    """Control characters other than newline, carriage return and tab (NUL included), and lone
+    surrogates (`Cs`), which Postgres or psycopg cannot store."""
+    return any(
+        unicodedata.category(ch) == "Cs"
+        or (unicodedata.category(ch) == "Cc" and ch not in _ALLOWED_CONTROL)
+        for ch in value
+    )
+
+
+class FreeTextRequestModel(RequestModel):
+    """A request body with free-text fields: control characters other than newline, CR and tab (NUL
+    included, which Postgres rejects in text and JSONB) are a 422, never a 500."""
+
+    @field_validator("*", mode="after")
+    @classmethod
+    def _no_control_chars(cls, value: Any) -> Any:
+        strings = value if isinstance(value, list) else [value]
+        if any(isinstance(v, str) and _has_control_char(v) for v in strings):
+            raise ValueError("control characters are not allowed")
+        return value
 
 
 class ServerTimed(BaseModel):
