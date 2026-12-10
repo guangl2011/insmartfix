@@ -1,0 +1,17 @@
+# T-ACC-1 (D I): accepting from the detail returns the full packet; the bar moves to the next action.
+appId: ai.insmart.fix
+name: T-ACC-1 accept from the detail
+tags:
+  - T-ACC-1
+---
+- runFlow: subflows/login.yaml
+- tapOn: 'Rattling noise from supply fan'
+- extendedWaitUntil:
+    visible: 'Accept'
+    timeout: 20000
+- tapOn: 'Accept'
+- extendedWaitUntil:
+    visible: 'Mark en route'
+    timeout: 20000
+- assertNotVisible: 'Decline'
+- takeScreenshot: T-ACC-1-accepted
