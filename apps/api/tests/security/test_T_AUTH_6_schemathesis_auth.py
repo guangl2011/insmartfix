@@ -12,7 +12,8 @@ decides), and the exact status is asserted. Conformance alone would not prove au
 
 Deterministic: `derandomize=True` makes the generated examples a pure function of the schema, so a
 failure is the same failure on every run. Targets the in-process ASGI app and the test database
-only; the JWT secret is the per-run test secret from the test settings. FR-1.4, NFR-6.
+only; tokens are signed with the fixed, test-only secret from `tests/conftest.py`, never a
+deployed one. FR-1.4, NFR-6.
 """
 
 import os
@@ -158,7 +159,7 @@ def _send(case: schemathesis.Case[Any], w: World, auth: dict[str, str]) -> Any:
     return case.call()
 
 
-def _bad_tokens(w: World) -> list[dict[str, str]]:
+def _bad_tokens(w: World) -> list[tuple[str, dict[str, str]]]:
     foreign, _ = issue_token(
         user_id=w.marco.user_id,
         role=w.marco.role,
@@ -177,12 +178,12 @@ def _bad_tokens(w: World) -> list[dict[str, str]]:
         issued_at=wall_now() - timedelta(hours=13),
     )
     return [
-        {},
-        {"Authorization": "Bearer"},
-        {"Authorization": "Bearer not.a.jwt"},
-        {"Authorization": "Basic dXNlcjpwdw=="},
-        {"Authorization": f"Bearer {foreign}"},
-        {"Authorization": f"Bearer {expired}"},
+        ("no header", {}),
+        ("empty bearer", {"Authorization": "Bearer"}),
+        ("garbage bearer", {"Authorization": "Bearer not.a.jwt"}),
+        ("basic scheme", {"Authorization": "Basic dXNlcjpwdw=="}),
+        ("foreign-signed", {"Authorization": f"Bearer {foreign}"}),
+        ("expired", {"Authorization": f"Bearer {expired}"}),
     ]
 
 
@@ -191,9 +192,10 @@ def _bad_tokens(w: World) -> list[dict[str, str]]:
 def test_T_AUTH_6_fuzz_no_or_bad_token_is_401_on_every_operation(
     case: schemathesis.Case[Any], world: World
 ) -> None:
-    for headers in _bad_tokens(world):
+    for name, headers in _bad_tokens(world):
         response = _send(case, world, headers)
-        assert response.status_code == 401, (case.operation.label, headers, response.text)
+        # Only the identity's name in the message: never a token, which would reach CI logs.
+        assert response.status_code == 401, (case.operation.label, name, response.text)
 
 
 @schema_denials.parametrize()
@@ -221,8 +223,9 @@ def test_T_AUTH_6_fuzz_wrong_role_stranger_and_other_tenant_get_the_exact_denial
         response = _send(case, world, world.stranger.auth)
         assert response.status_code == 403, response.text
     elif key in ANY_VALID_TOKEN:
-        for auth in (*identities.values(), world.marco.auth):
-            assert _send(case, world, auth).status_code == 200, (case.operation.label, auth)
+        for who, auth in (*identities.items(), ("marco", world.marco.auth)):
+            response = _send(case, world, auth)
+            assert response.status_code == 200, (case.operation.label, who)
     else:
         pytest.fail(f"operation {case.operation.label} has no authorization expectation")
 
@@ -242,10 +245,9 @@ def test_T_AUTH_6_fuzz_the_bound_contractor_is_never_refused_a_read(
 def test_T_AUTH_6_every_operation_has_an_authorization_expectation(api_schema: Any) -> None:
     """No operation can be added to the API without a line here (gated, any-token, public...)."""
     covered = {*GATED, *ANY_VALID_TOKEN, *PUBLIC, DISPATCH, LOGOUT}
-    seen = {
-        (op.ok().method.upper(), op.ok().path)
-        for op in api_schema.get_all_operations()
-        if hasattr(op, "ok")
-    }
+    seen = set()
+    for result in api_schema.get_all_operations():
+        operation = result.ok()  # raises if an operation fails to load: none may be dropped
+        seen.add((operation.method.upper(), operation.path))
     assert seen, "no operations found in the OpenAPI document"
     assert seen <= covered, seen - covered
