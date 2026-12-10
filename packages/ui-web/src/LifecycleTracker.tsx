@@ -25,9 +25,14 @@ export interface LifecycleTrackerProps {
  */
 export function LifecycleTracker({ stage, completed = false, className }: LifecycleTrackerProps) {
   const index = completed ? STEPS.length : stage === 'ARRIVED' ? 1 : stage === 'EN_ROUTE' ? 0 : -1;
+  const steps = STEPS.map((s) => s.label).join(', ');
+  const label =
+    index < 0
+      ? `Not started. Steps: ${steps}`
+      : `Step ${Math.min(index + 1, STEPS.length)} of ${STEPS.length}: ${STEPS[Math.min(index, STEPS.length - 1)]!.label}. Steps: ${steps}`;
   return (
     <ol
-      aria-label="Job progress"
+      aria-label={label}
       data-testid="lifecycle-tracker"
       className={cx('m-0 flex list-none flex-wrap gap-2 p-0', className)}
     >
@@ -44,7 +49,7 @@ export function LifecycleTracker({ stage, completed = false, className }: Lifecy
               state === 'current'
                 ? 'border-2 border-primary bg-surface-1 text-body-strong text-primary'
                 : state === 'done'
-                  ? 'border-border-strong bg-surface-2 text-primary'
+                  ? 'border-border-input bg-surface-2 text-primary'
                   : 'border-border bg-surface-2 text-secondary',
             )}
           >

@@ -134,12 +134,43 @@ export function JobView({
   // Lifecycle (FR-6.1 to FR-6.4): confirm, advance, then a 10 s Undo. The stage is server state.
   const [confirming, setConfirming] = useState<StepKind | null>(null);
   const [stepping, setStepping] = useState(false);
+  const [barHeight, setBarHeight] = useState(0);
   const stepLock = useRef(false);
   const [undo, setUndo] = useState<{ eventId: string; step: StepKind } | null>(null);
   const [undoing, setUndoing] = useState(false);
+  const undoLock = useRef(false);
   const expireUndo = useCallback(() => setUndo(null), []);
 
+  // One Idempotency-Key per logical mutation (D12, T-IDEM-1). A retry after a thrown error or a 5xx
+  // MUST reuse the key, so a lost response cannot write a second memory event (they are insert-only);
+  // the entry is dropped only on a definitive answer (2xx or 4xx). The map dies with the screen.
+  const keys = useRef(new Map<string, string>());
+  const keyFor = (scope: string) => {
+    let k = keys.current.get(scope);
+    if (!k) {
+      k = newIdempotencyKey();
+      keys.current.set(scope, k);
+    }
+    return k;
+  };
+  const settled = (scope: string, status: number) => {
+    if (status < 500) keys.current.delete(scope);
+  };
+
+  // Escape backs out of the inline confirm (nothing has been written yet).
+  useEffect(() => {
+    if (!confirming) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !stepLock.current) setConfirming(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [confirming]);
+
   function applyTransition(data: TransitionResponse) {
+    // Optimistic from the response; the background refresh below replaces `dispatch_state` (which the
+    // client only infers from the stage) with the server's value.
+    router.refresh();
     setOverride({
       ...detail,
       lifecycle_stage: data.lifecycle_stage,
@@ -156,17 +187,20 @@ export function JobView({
     if (!online) return setToast(DETAIL_COPY.offlineAction);
     stepLock.current = true;
     setStepping(true);
+    const scope = `advance:${detail.wo_id}:${STAGE_OF[step]}`;
     try {
       const res = await browserApi.POST('/v1/workorders/{wo}/transition', {
         params: {
           path: { wo: detail.wo_id },
-          header: { 'Idempotency-Key': newIdempotencyKey() },
+          header: { 'Idempotency-Key': keyFor(scope) },
         },
         body: { action: 'advance', stage: STAGE_OF[step] },
       });
+      settled(scope, res.response.status);
       if (res.data) {
         applyTransition(res.data);
         setConfirming(null);
+        // A replayed key returns the original event, so a retry after a lost response restores Undo.
         setUndo({ eventId: res.data.event_id, step });
       } else if (res.response.status === 401) toLogin();
       else if (res.response.status === 409) {
@@ -184,17 +218,20 @@ export function JobView({
   }
 
   async function onUndo() {
-    if (!undo) return;
+    if (!undo || undoLock.current) return;
     if (!online) return setToast(DETAIL_COPY.offlineAction);
+    undoLock.current = true;
     setUndoing(true);
+    const scope = `undo:${detail.wo_id}:${undo.eventId}`;
     try {
       const res = await browserApi.POST('/v1/workorders/{wo}/transition', {
         params: {
           path: { wo: detail.wo_id },
-          header: { 'Idempotency-Key': newIdempotencyKey() },
+          header: { 'Idempotency-Key': keyFor(scope) },
         },
         body: { action: 'undo', corrects_event_id: undo.eventId },
       });
+      settled(scope, res.response.status);
       if (res.data) {
         applyTransition(res.data);
         setUndo(null);
@@ -208,6 +245,7 @@ export function JobView({
     } catch {
       setToast(DETAIL_COPY.actionFailed);
     } finally {
+      undoLock.current = false;
       setUndoing(false);
     }
   }
@@ -217,13 +255,15 @@ export function JobView({
     if (!online) return setToast(DETAIL_COPY.offlineAction);
     acceptLock.current = true;
     setAccepting(true);
+    const scope = `accept:${detail.wo_id}`;
     try {
       const res = await browserApi.POST('/v1/me/accept/{wo}', {
         params: {
           path: { wo: detail.wo_id },
-          header: { 'Idempotency-Key': newIdempotencyKey() },
+          header: { 'Idempotency-Key': keyFor(scope) },
         },
       });
+      settled(scope, res.response.status);
       if (res.data)
         setOverride(res.data); // the full packet, no second fetch
       else if (res.response.status === 401) toLogin();
@@ -245,14 +285,17 @@ export function JobView({
   async function onDecline(body: { reason?: DeclineReason; note?: string }) {
     if (!online) return setToast(DETAIL_COPY.offlineAction);
     setDeclining(true);
+    // A different body is a different mutation and needs its own key (else 422).
+    const scope = `decline:${detail.wo_id}:${body.reason ?? ''}:${body.note ?? ''}`;
     try {
       const res = await browserApi.POST('/v1/me/decline/{wo}', {
         params: {
           path: { wo: detail.wo_id },
-          header: { 'Idempotency-Key': newIdempotencyKey() },
+          header: { 'Idempotency-Key': keyFor(scope) },
         },
         body,
       });
+      settled(scope, res.response.status);
       if (res.response.ok) {
         setDeclineOpen(false);
         router.replace('/inbox');
@@ -348,6 +391,7 @@ export function JobView({
 
         {action ? (
           <StickyActionBar
+            onHeight={setBarHeight}
             label={confirming ? 'Confirm' : action.label}
             busy={accepting || stepping}
             busyLabel={accepting ? 'Accepting…' : 'Saving…'}
@@ -372,6 +416,7 @@ export function JobView({
             notice={
               undo ? (
                 <UndoNotice
+                  key={undo.eventId}
                   message={DONE_COPY[undo.step]}
                   busy={undoing}
                   onUndo={() => void onUndo()}
@@ -412,7 +457,11 @@ export function JobView({
         onDismiss={() => setDeclineOpen(false)}
         onDecline={(body) => void onDecline(body)}
       />
-      <Toast message={toast} onHide={hideToast} />
+      <Toast
+        message={toast}
+        onHide={hideToast}
+        bottomOffsetPx={barHeight ? barHeight + 12 : undefined}
+      />
     </>
   );
 }

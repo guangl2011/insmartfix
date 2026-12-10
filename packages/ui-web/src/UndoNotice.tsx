@@ -17,8 +17,10 @@ export interface UndoNoticeProps {
 }
 
 /**
- * The short Undo affordance after a logged step (design §6.5, FR-6.2): a polite status with an Undo
- * button for 10 s. It never takes focus and never blocks the primary action.
+ * The short Undo affordance after a logged step (design §6.5, FR-6.2): an Undo button for 10 s.
+ * Render it inside a persistent live region (the sticky bar has one) so it is announced. It never
+ * takes focus and never blocks the primary action. Key it by the event it undoes so each step gets
+ * a fresh window.
  */
 export function UndoNotice({
   message,
@@ -39,8 +41,6 @@ export function UndoNotice({
 
   return (
     <div
-      role="status"
-      aria-live="polite"
       data-testid="undo-notice"
       className={cx(
         'mx-4 flex items-center justify-between gap-3 rounded-lg border border-border-strong bg-surface-1 px-4 py-2',

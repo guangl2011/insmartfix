@@ -34,7 +34,7 @@ describe('UndoNotice (FR-6.2)', () => {
       const onExpire = vi.fn();
       render(<UndoNotice message="Marked arrived." onUndo={() => {}} onExpire={onExpire} />);
       expect(UNDO_WINDOW_MS).toBe(10_000);
-      expect(screen.getByRole('status')).toHaveTextContent('Marked arrived.');
+      expect(screen.getByTestId('undo-notice')).toHaveTextContent('Marked arrived.');
       act(() => {
         vi.advanceTimersByTime(UNDO_WINDOW_MS - 1);
       });
@@ -68,5 +68,56 @@ describe('StickyActionBar notice', () => {
   it('renders the notice above the buttons', () => {
     render(<StickyActionBar label="Mark arrived" notice={<p data-testid="n">Marked.</p>} />);
     expect(screen.getByTestId('action-bar')).toContainElement(screen.getByTestId('n'));
+  });
+});
+
+describe('LifecycleTracker accessible name', () => {
+  it.each([
+    [null, false, 'Not started. Steps: En route, Arrived, Complete'],
+    ['EN_ROUTE', false, 'Step 1 of 3: En route. Steps: En route, Arrived, Complete'],
+    ['ARRIVED', false, 'Step 2 of 3: Arrived. Steps: En route, Arrived, Complete'],
+  ] as const)('stage %s -> label', (stage, completed, label) => {
+    render(<LifecycleTracker stage={stage} completed={completed} />);
+    expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName(label);
+  });
+});
+
+describe('StickyActionBar live region and height', () => {
+  it('keeps one persistent status region holding the hint', () => {
+    const { rerender } = render(<StickyActionBar label="Go" />);
+    const region = screen.getByTestId('action-bar').querySelector('[role="status"]');
+    expect(region).not.toBeNull();
+    rerender(<StickyActionBar label="Go" hint="Mark arrived? This is logged." />);
+    expect(screen.getByTestId('action-bar').querySelector('[role="status"]')).toBe(region);
+    expect(region).toContainElement(screen.getByTestId('action-hint'));
+  });
+
+  it('reports its height through onHeight', () => {
+    const original = globalThis.ResizeObserver;
+    let cb: () => void = () => {};
+    globalThis.ResizeObserver = class {
+      constructor(fn: () => void) {
+        cb = fn;
+      }
+      observe() {}
+      disconnect() {}
+      unobserve() {}
+    } as unknown as typeof ResizeObserver;
+    try {
+      const onHeight = vi.fn();
+      render(<StickyActionBar label="Go" onHeight={onHeight} />);
+      cb();
+      expect(onHeight).toHaveBeenCalled();
+    } finally {
+      globalThis.ResizeObserver = original;
+    }
+  });
+});
+
+describe('Toast offset', () => {
+  it('lifts above the action bar when given a height', async () => {
+    const { Toast } = await import('../src');
+    render(<Toast message="Saved" onHide={() => {}} bottomOffsetPx={120} />);
+    expect(screen.getByTestId('toast').parentElement).toHaveStyle({ bottom: '120px' });
   });
 });

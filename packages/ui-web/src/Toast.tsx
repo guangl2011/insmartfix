@@ -9,6 +9,8 @@ export interface ToastProps {
   message: string | null;
   onHide: () => void;
   durationMs?: number;
+  /** Distance from the viewport bottom, e.g. above a sticky action bar of measured height. */
+  bottomOffsetPx?: number;
   className?: string;
 }
 
@@ -17,7 +19,13 @@ export interface ToastProps {
  * announced politely, hidden automatically; it never takes focus or blocks input (design §8).
  * The live region is always mounted so screen readers pick up the first message too.
  */
-export function Toast({ message, onHide, durationMs = TOAST_MS, className }: ToastProps) {
+export function Toast({
+  message,
+  onHide,
+  durationMs = TOAST_MS,
+  bottomOffsetPx,
+  className,
+}: ToastProps) {
   // Latest handler without restarting the timer when the parent re-renders with an inline fn.
   const hide = useRef(onHide);
   useEffect(() => {
@@ -34,8 +42,10 @@ export function Toast({ message, onHide, durationMs = TOAST_MS, className }: Toa
     <div
       role="status"
       aria-live="polite"
+      style={bottomOffsetPx === undefined ? undefined : { bottom: bottomOffsetPx }}
       className={cx(
-        'pointer-events-none fixed inset-x-4 bottom-24 z-[60] flex justify-center',
+        'pointer-events-none fixed inset-x-4 z-[60] flex justify-center',
+        bottomOffsetPx === undefined && 'bottom-24',
         className,
       )}
     >

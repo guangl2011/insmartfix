@@ -326,3 +326,129 @@ describe('LifecycleTracker (FR-6.1) accessibility', () => {
     expect(screen.queryByTestId('lifecycle-tracker')).not.toBeInTheDocument();
   });
 });
+
+const E2 = '00000000-0000-4000-8000-0000000000e2';
+
+describe('Idempotency-Key reuse on retry (D12, FR-6.2)', () => {
+  it('a thrown error then retry sends the SAME key, and the replayed event restores Undo', async () => {
+    let n = 0;
+    const { user, calls } = setup(job(), {
+      transition: () => {
+        if (n++ === 0) throw new TypeError('network');
+        return advanced('EN_ROUTE');
+      },
+    });
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(screen.getByTestId('action-primary'));
+    expect(await screen.findByText(DETAIL_COPY.actionFailed)).toBeInTheDocument();
+    await user.click(screen.getByTestId('action-primary'));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]!.key).toBe(calls[0]!.key);
+    expect(await screen.findByTestId('undo-notice')).toBeInTheDocument();
+  });
+
+  it('a 5xx then retry reuses the key; a definitive 409 drops it (next tap gets a new key)', async () => {
+    const codes = [503, 409, 200];
+    const { user, calls } = setup(job(), {
+      transition: () => {
+        const c = codes.shift()!;
+        return c === 200
+          ? advanced('EN_ROUTE')
+          : Response.json({ error: { code: 'X', message: 'x' } }, { status: c });
+      },
+    });
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(screen.getByTestId('action-primary'));
+    await screen.findByText(DETAIL_COPY.actionFailed);
+    await user.click(screen.getByTestId('action-primary'));
+    await waitFor(() => expect(calls).toHaveLength(2));
+    expect(calls[1]!.key).toBe(calls[0]!.key);
+    await screen.findByText(DETAIL_COPY.stepInvalid);
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(screen.getByTestId('action-primary'));
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[2]!.key).not.toBe(calls[1]!.key);
+  });
+
+  it('a failed Undo retried reuses its key and the same corrected event', async () => {
+    let undos = 0;
+    const { user, calls } = setup(job(), {
+      transition: (body) => {
+        if (body.action === 'advance') return advanced('EN_ROUTE');
+        if (undos++ === 0) throw new TypeError('network');
+        return advanced(null, E2);
+      },
+    });
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(await screen.findByTestId('undo'));
+    await screen.findByText(DETAIL_COPY.actionFailed);
+    await user.click(await screen.findByTestId('undo'));
+    await waitFor(() => expect(calls).toHaveLength(3));
+    expect(calls[2]!.key).toBe(calls[1]!.key);
+    expect(calls[2]!.body).toEqual({ action: 'undo', corrects_event_id: EVENT });
+  });
+
+  it('a double tap on Confirm sends one request', async () => {
+    let release: (r: Response) => void = () => {};
+    const { user, calls } = setup(job(), {
+      transition: () => new Promise<Response>((r) => (release = r)),
+    });
+    await user.click(screen.getByTestId('action-primary'));
+    await user.dblClick(screen.getByTestId('action-primary'));
+    expect(calls).toHaveLength(1);
+    release(advanced('EN_ROUTE'));
+    await screen.findByTestId('undo-notice');
+  });
+});
+
+describe('Undo window and confirm polish', () => {
+  it('a second advance restarts the 10 s Undo window for the new event', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let n = 0;
+      const { user } = setup(job(), {
+        transition: () => (n++ === 0 ? advanced('EN_ROUTE') : advanced('ARRIVED', E2)),
+      });
+      await user.click(screen.getByTestId('action-primary'));
+      await user.click(screen.getByTestId('action-primary'));
+      await screen.findByTestId('undo-notice');
+      act(() => {
+        vi.advanceTimersByTime(8_000);
+      });
+      await user.click(screen.getByTestId('action-primary'));
+      await user.click(screen.getByTestId('action-primary'));
+      await waitFor(() =>
+        expect(screen.getByTestId('undo-notice')).toHaveTextContent('Marked arrived.'),
+      );
+      act(() => {
+        vi.advanceTimersByTime(7_000); // 15 s after the first, 7 s after the second
+      });
+      expect(screen.getByTestId('undo-notice')).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(3_500);
+      });
+      expect(screen.queryByTestId('undo-notice')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('Escape cancels the confirm, and the confirm text sits in the persistent live region', async () => {
+    const { user, calls } = setup(job());
+    const region = screen.getByTestId('action-bar').querySelector('[role="status"]');
+    await user.click(screen.getByTestId('action-primary'));
+    expect(region).toContainElement(screen.getByTestId('action-hint'));
+    await user.keyboard('{Escape}');
+    expect(screen.getByTestId('action-primary')).toHaveTextContent('Mark en route');
+    expect(calls).toHaveLength(0);
+  });
+
+  it('refreshes server data after a successful step so dispatch state comes from the server', async () => {
+    const { user } = setup(job(), { transition: () => advanced('EN_ROUTE') });
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(screen.getByTestId('action-primary'));
+    await screen.findByTestId('undo-notice');
+    expect(refresh).toHaveBeenCalled();
+  });
+});
