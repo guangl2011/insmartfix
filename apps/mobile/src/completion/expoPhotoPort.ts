@@ -3,15 +3,11 @@ import { newIdempotencyKey } from '@insmartfix/contracts';
 import { Directory, File, Paths } from 'expo-file-system';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
-import { PHOTO_QUALITY, type PhotoPort } from './photos';
+import { PHOTO_QUALITY, userDirName, type PhotoPort } from './photos';
 
 /** Per-user directory, so a sign-out can remove exactly this user's photos (FR-8.1). */
-const userDir = (userId: string) => {
-  // Hex-encode the name: an id such as `..` must never reach the path (removeAll deletes the dir).
-  const name = Array.from(userId, (c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
-  if (!name) throw new Error('A user id is required for photo storage');
-  return new Directory(Paths.document, 'completion-photos', name);
-};
+const userDir = (userId: string) =>
+  new Directory(Paths.document, 'completion-photos', userDirName(userId));
 
 const tryDelete = (uri: string) => {
   try {

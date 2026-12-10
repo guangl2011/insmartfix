@@ -50,3 +50,12 @@ export async function addPhoto(
   const localId = await port.store(picked.uri, size, userId);
   return { localId, ...size };
 }
+
+/**
+ * The per-user directory name for stored photos: hex of the user id, so no id (`..`, `a/b`) can
+ * ever reach the path. `removeAll` deletes this directory, so it must be exactly one safe segment.
+ */
+export function userDirName(userId: string): string {
+  if (!userId) throw new Error('A user id is required for photo storage');
+  return Array.from(userId, (c) => c.charCodeAt(0).toString(16).padStart(4, '0')).join('');
+}
