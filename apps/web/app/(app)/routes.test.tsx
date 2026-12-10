@@ -9,7 +9,10 @@ import LoginPage from '../login/page';
 import RootPage from '../page';
 
 const redirect = vi.fn();
-vi.mock('next/navigation', () => ({ redirect: (to: string) => redirect(to) }));
+vi.mock('next/navigation', () => ({
+  redirect: (to: string) => redirect(to),
+  useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
+}));
 
 describe('T-NAV-1: routes resolve', () => {
   it.each([

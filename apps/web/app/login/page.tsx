@@ -1,9 +1,14 @@
-// M4-T4 replaces this with the sign-in form.
+import { LoginForm } from '@/src/auth/LoginForm';
+
+/** Sign in (D§6.1): wordmark, tagline, email + password, one teal button. Nothing else. */
 export default function LoginPage() {
   return (
-    <main className="mx-auto flex min-h-dvh max-w-content flex-col justify-center gap-2 p-4">
-      <h1 className="m-0 text-display text-primary">InsmartFix</h1>
-      <p className="m-0 text-body text-secondary">Jobs that arrive diagnosed.</p>
+    <main className="mx-auto flex min-h-dvh w-full max-w-content flex-col gap-8 px-4 pt-16">
+      <header className="flex flex-col gap-1">
+        <h1 className="m-0 font-display text-display text-primary">InsmartFix</h1>
+        <p className="m-0 text-body text-secondary">Jobs that arrive diagnosed.</p>
+      </header>
+      <LoginForm />
     </main>
   );
 }
