@@ -13,9 +13,7 @@ import { readSessionToken } from '../server/session';
 import { getUpstream, type Upstream } from '../server/upstream';
 
 export type MeResult =
-  | { kind: 'ok'; me: MeResponse }
-  | { kind: 'unauthenticated' }
-  | { kind: 'error' };
+  { kind: 'ok'; me: MeResponse } | { kind: 'unauthenticated' } | { kind: 'error' };
 
 export interface DataDeps {
   upstream?: () => Promise<Upstream>;
@@ -45,9 +43,7 @@ export async function fetchMe(token: string | null, deps: DataDeps = {}): Promis
 }
 
 export type ScheduleResult =
-  | { kind: 'ok'; schedule: ScheduleResponse }
-  | { kind: 'unauthenticated' }
-  | { kind: 'error' };
+  { kind: 'ok'; schedule: ScheduleResponse } | { kind: 'unauthenticated' } | { kind: 'error' };
 
 /** `GET /me/schedule`: offers and active jobs for the signed-in contractor (FR-2.1). */
 export async function fetchSchedule(
