@@ -1,5 +1,5 @@
 import { Redirect } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState, type ComponentRef } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -40,6 +40,8 @@ export default function LoginScreen() {
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [failure, setFailure] = useState<Failure | null>(null);
+  const [focused, setFocused] = useState<'email' | 'password' | null>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
 
   // Signed in (at launch or just now) → the Inbox.
   if (status === 'signedIn') return <Redirect href="/inbox" />;
@@ -58,10 +60,17 @@ export default function LoginScreen() {
   };
 
   const c = theme.colors;
-  const input = [
+  // Field edges are a UI component boundary (>= 3:1): textMuted, not borderStrong. Focus adds a
+  // thicker brand focus ring.
+  const input = (field: 'email' | 'password') => [
     textStyle(theme, 'body'),
     styles.input,
-    { color: c.textPrimary, backgroundColor: c.surface2, borderColor: c.borderStrong },
+    {
+      color: c.textPrimary,
+      backgroundColor: c.surface2,
+      borderColor: focused === field ? c.focusRing : c.textMuted,
+      borderWidth: focused === field ? 3 : 1,
+    },
   ];
 
   return (
@@ -101,8 +110,11 @@ export default function LoginScreen() {
             keyboardType="email-address"
             textContentType="username"
             returnKeyType="next"
+            onSubmitEditing={() => passwordRef.current?.focus()}
+            onFocus={() => setFocused('email')}
+            onBlur={() => setFocused(null)}
             placeholderTextColor={c.textSecondary}
-            style={input}
+            style={input('email')}
           />
         </View>
         <View style={styles.field}>
@@ -121,9 +133,12 @@ export default function LoginScreen() {
             autoComplete="current-password"
             textContentType="password"
             returnKeyType="go"
+            ref={passwordRef}
             onSubmitEditing={submit}
+            onFocus={() => setFocused('password')}
+            onBlur={() => setFocused(null)}
             placeholderTextColor={c.textSecondary}
-            style={input}
+            style={input('password')}
           />
         </View>
 

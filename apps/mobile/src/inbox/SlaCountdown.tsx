@@ -87,7 +87,10 @@ export function SlaCountdown({ deadline, serverExpired = false, testID }: SlaCou
           // Decorative; the label carries the meaning.
           style={[
             styles.glyph,
-            { opacity, color: display.muted ? theme.colors.textMuted : theme.colors.textPrimary },
+            {
+              opacity,
+              color: display.muted ? theme.colors.textSecondary : theme.colors.textPrimary,
+            },
           ]}
         >
           {display.glyph}
@@ -95,7 +98,8 @@ export function SlaCountdown({ deadline, serverExpired = false, testID }: SlaCou
       ) : null}
       <AppText
         variant={display.weight === 'regular' ? 'body' : 'bodyStrong'}
-        tone={display.muted ? 'muted' : 'primary'}
+        // "Muted" is expressed by tone `secondary` (AA); textMuted is decoration-only (<4.5:1).
+        tone={display.muted ? 'secondary' : 'primary'}
         style={display.weight === 'bold' ? styles.bold : undefined}
       >
         {display.label}
