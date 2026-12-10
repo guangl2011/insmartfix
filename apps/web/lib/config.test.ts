@@ -21,4 +21,15 @@ describe('getServerConfig', () => {
       /DATA_SOURCE/,
     );
   });
+
+  it('T-AUTH-4: refuses DATA_SOURCE=mock in production (fail closed)', () => {
+    const prod = { DATA_SOURCE: 'mock', NODE_ENV: 'production' } as unknown as NodeJS.ProcessEnv;
+    expect(() => getServerConfig(prod)).toThrow(/not allowed/);
+    expect(getServerConfig({ ...prod, NODE_ENV: 'development' }).dataSource).toBe('mock');
+    expect(getServerConfig({ ...prod, DATA_SOURCE: 'live' }).dataSource).toBe('live');
+    // The e2e harness opts in explicitly.
+    expect(getServerConfig({ ...prod, INSMARTFIX_ALLOW_MOCK_IN_PRODUCTION: '1' }).dataSource).toBe(
+      'mock',
+    );
+  });
 });

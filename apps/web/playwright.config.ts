@@ -45,6 +45,10 @@ export default defineConfig({
         url: `${baseURL}/api/healthz`,
         reuseExistingServer: !process.env.CI,
         timeout: 120_000,
-        env: { DATA_SOURCE: process.env.DATA_SOURCE ?? 'mock' },
+        env: {
+          DATA_SOURCE: process.env.DATA_SOURCE ?? 'mock',
+          // `next start` is NODE_ENV=production; this opts the local mock run in explicitly.
+          INSMARTFIX_ALLOW_MOCK_IN_PRODUCTION: '1',
+        },
       },
 });

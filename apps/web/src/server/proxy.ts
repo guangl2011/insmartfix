@@ -7,6 +7,7 @@ import {
   forwardHeaders,
   FORWARD_RESPONSE_HEADERS,
   isMutation,
+  clientIp,
   isSameOriginMutation,
   resolveProxyRequest,
 } from './proxy-policy';
@@ -143,6 +144,16 @@ export async function handleProxy(request: Request, deps: ProxyDeps = {}): Promi
   }
 }
 
+/** Headers for the upstream login call: the client address (trusted hops only) for rate limiting. */
+function loginHeaders(request: Request, env: Partial<NodeJS.ProcessEnv> = process.env): Headers {
+  const headers = new Headers({ 'content-type': 'application/json', accept: 'application/json' });
+  const ip = clientIp(request.headers, Number(env.TRUSTED_PROXY_HOPS ?? 0));
+  // Set (never append to) X-Forwarded-For: the API trusts the BFF's own address as a proxy and
+  // reads the client from this header, so a client-supplied chain must not pass through.
+  if (ip) headers.set('x-forwarded-for', ip);
+  return headers;
+}
+
 /** `POST /api/auth/login`: exchange credentials for the cookie; the token is never in the body. */
 export async function handleLogin(request: Request, deps: ProxyDeps = {}): Promise<Response> {
   if (!isSameOriginMutation(request.headers, publicOrigin(request))) return forbiddenOrigin();
@@ -163,7 +174,7 @@ export async function handleLogin(request: Request, deps: ProxyDeps = {}): Promi
     const upstream = await (deps.upstream ?? getUpstream)();
     const res = await upstream.fetch(`${upstream.baseUrl}/v1/auth/login`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      headers: loginHeaders(request),
       body: JSON.stringify({ email: creds.email, password: creds.password }),
       redirect: 'manual',
       cache: 'no-store',

@@ -1,5 +1,10 @@
 // @vitest-environment node
-import { forwardHeaders, isSameOriginMutation, resolveProxyRequest } from './proxy-policy';
+import {
+  clientIp,
+  forwardHeaders,
+  isSameOriginMutation,
+  resolveProxyRequest,
+} from './proxy-policy';
 
 const WO = '00000000-0000-4000-8000-000000000a01';
 const resolve = (m: string, p: string, q = '') => resolveProxyRequest(m, p, q);
@@ -124,5 +129,32 @@ describe('T-AUTH-17: Origin / Sec-Fetch-Site check', () => {
     );
     expect(isSameOriginMutation(new Headers({ origin: 'https://evil.test' }), origin)).toBe(false);
     expect(isSameOriginMutation(new Headers(), origin)).toBe(false);
+  });
+});
+
+describe('T-AUTH-8: client address for the login rate limiter', () => {
+  const h = (xff?: string) => new Headers(xff ? { 'x-forwarded-for': xff } : {});
+
+  it('reads the entry added by the trusted proxy, counted from the right', () => {
+    expect(clientIp(h('203.0.113.9'), 1)).toBe('203.0.113.9');
+    expect(clientIp(h('198.51.100.7, 203.0.113.9'), 1)).toBe('203.0.113.9');
+    expect(clientIp(h('198.51.100.7, 203.0.113.9, 10.0.0.5'), 2)).toBe('203.0.113.9');
+  });
+
+  it('ignores whatever the client wrote to the left of the trusted hops', () => {
+    expect(clientIp(h('6.6.6.6, 1.2.3.4, 203.0.113.9'), 1)).toBe('203.0.113.9');
+    expect(clientIp(h('6.6.6.6'), 2)).toBeNull();
+  });
+
+  it('forwards nothing with no trusted hops, a missing header or a non-IP value', () => {
+    expect(clientIp(h('203.0.113.9'), 0)).toBeNull();
+    expect(clientIp(h('203.0.113.9'), Number.NaN)).toBeNull();
+    expect(clientIp(h(), 1)).toBeNull();
+    expect(clientIp(h('not-an-ip'), 1)).toBeNull();
+    expect(clientIp(h('999.1.1.1'), 1)).toBeNull();
+  });
+
+  it('accepts IPv6', () => {
+    expect(clientIp(h('2001:db8::1'), 1)).toBe('2001:db8::1');
   });
 });

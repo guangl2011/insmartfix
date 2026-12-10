@@ -276,3 +276,34 @@ describe('T-AUTH-17: body limits and public origin', () => {
     }
   });
 });
+
+describe('T-AUTH-8: login forwards the real client address', () => {
+  it('sets X-Forwarded-For from the trusted hop and drops a client-supplied chain', async () => {
+    vi.stubEnv('TRUSTED_PROXY_HOPS', '1');
+    try {
+      const req = post(
+        '/api/auth/login',
+        { email: 'marco@test.insmart.ai', password: 'pw' },
+        {
+          'x-forwarded-for': '6.6.6.6, 203.0.113.9',
+        },
+      );
+      expect((await handleLogin(req, deps)).status).toBe(200);
+      expect(seen.at(-1)!.headers.get('x-forwarded-for')).toBe('203.0.113.9');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('sends no X-Forwarded-For by default, even if the client sends one', async () => {
+    const req = post(
+      '/api/auth/login',
+      { email: 'marco@test.insmart.ai', password: 'pw' },
+      {
+        'x-forwarded-for': '6.6.6.6',
+      },
+    );
+    await handleLogin(req, deps);
+    expect(seen.at(-1)!.headers.get('x-forwarded-for')).toBeNull();
+  });
+});

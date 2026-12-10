@@ -136,3 +136,24 @@ export function isSameOriginMutation(headers: Headers, requestOrigin: string): b
   if (origin !== null) return origin === requestOrigin;
   return site === 'same-origin';
 }
+
+const IPV4 = /^(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+const IPV6 = /^[0-9a-fA-F:]{2,45}$/;
+
+/**
+ * The real client address, for the API's login rate limiter (NFR-6, M1-T4 `client_ip`).
+ *
+ * `trustedHops` is how many proxies we run behind (platform LB, CDN); each appends the address it
+ * saw to X-Forwarded-For, so the client is the entry `trustedHops` from the right. Anything a
+ * client wrote itself sits further left and is never read. With 0 hops (default) nothing is
+ * forwarded and the API sees the BFF's own address.
+ */
+export function clientIp(incoming: Headers, trustedHops: number): string | null {
+  if (!Number.isInteger(trustedHops) || trustedHops < 1) return null;
+  const hops = (incoming.get('x-forwarded-for') ?? '')
+    .split(',')
+    .map((h) => h.trim())
+    .filter(Boolean);
+  const ip = hops[hops.length - trustedHops];
+  return ip !== undefined && (IPV4.test(ip) || (ip.includes(':') && IPV6.test(ip))) ? ip : null;
+}
