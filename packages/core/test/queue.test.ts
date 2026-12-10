@@ -342,7 +342,7 @@ describe('offline queue (FR-7.3, FR-7.7, NFR-5)', () => {
     expect(t.server.calibrations()).toBe(1);
   });
 
-  it('re-queuing an unsent completion updates it in place; a sent one gets a new key', async () => {
+  it('re-queuing an unsent completion updates it in place; a sent one keeps its key and body', async () => {
     const t = setup({ online: false });
     const a = await t.queue.enqueueCompletion(WO, REPORT, []);
     const b = await t.queue.enqueueCompletion(WO, { ...REPORT, labor_hours: 2 }, []);
@@ -354,10 +354,58 @@ describe('offline queue (FR-7.3, FR-7.7, NFR-5)', () => {
     t.server.faults.push({ status: 503 });
     await t.queue.flush();
     const c = await t.queue.enqueueCompletion(WO, { ...REPORT, labor_hours: 3 }, []);
-    expect(c.idempotencyKey).not.toBe(a.idempotencyKey);
+    // M1: the first send may have succeeded with the response lost, so a second Submit must not
+    // create a second completion: same item, same key, same frozen body.
+    expect(c.id).toBe(a.id);
+    expect(c.idempotencyKey).toBe(a.idempotencyKey);
+    expect(await t.queue.list()).toHaveLength(1);
     await t.clock.advance(10_000);
-    expect(t.server.completed.get(WO)?.labor_hours).toBe(3);
+    expect(t.server.completed.get(WO)?.labor_hours).toBe(2);
     expect(t.ofType('dead')).toEqual([]);
+  });
+
+  it('a rejected (dead) completion is replaced with a new key when the contractor resubmits', async () => {
+    const t = setup();
+    t.server.faults.push({ status: 422 });
+    const a = await t.queue.enqueueCompletion(WO, REPORT, []);
+    await t.queue.flush();
+    expect((await t.queue.list())[0]?.status).toBe('dead');
+    const c = await t.queue.enqueueCompletion(WO, { ...REPORT, labor_hours: 3 }, []);
+    expect(c.idempotencyKey).not.toBe(a.idempotencyKey);
+  });
+
+  it('dispose stops a flush in progress: only the request already in flight completes', async () => {
+    const t = setup({ online: false });
+    await t.queue.enqueuePhoto(WO, 'file-a');
+    await t.queue.enqueuePhoto(WO, 'file-b');
+    await t.queue.enqueueCompletion('wo-2', REPORT, []);
+    t.net.set(true);
+    const release = t.server.hold();
+    const flushing = t.queue.flush();
+    await flushMicrotasks();
+    const disposing = t.queue.dispose(); // sign-out starts mid flush
+    release();
+    await disposing;
+    await flushing;
+    expect(t.server.calls).toHaveLength(1); // nothing further was sent
+    await t.queue.clearAll();
+    expect(t.storage.data.has(queueKey(USER))).toBe(false);
+    await t.queue.flush(); // a disposed queue never sends again
+    expect(t.server.calls).toHaveLength(1);
+  });
+
+  it('clearAll waits for the request in flight and leaves storage empty', async () => {
+    const t = setup({ online: false });
+    await t.queue.enqueueCompletion(WO, REPORT, []);
+    t.net.set(true);
+    const release = t.server.hold();
+    void t.queue.flush();
+    await flushMicrotasks();
+    const clearing = t.queue.clearAll();
+    release();
+    await clearing;
+    expect(t.storage.data.has(queueKey(USER))).toBe(false);
+    expect(t.ofType('completed')).toEqual([]);
   });
 
   it('enqueuePhoto is deduplicated and skips photos already uploaded', async () => {
@@ -400,8 +448,9 @@ describe('offline queue (FR-7.3, FR-7.7, NFR-5)', () => {
     const hold2 = t.server.hold();
     await t.queue.enqueueCompletion('wo-2', REPORT, []);
     await flushMicrotasks();
-    await t.queue.clearAll();
+    const clearing = t.queue.clearAll(); // waits for the held request
     hold2();
+    await clearing;
     await t.queue.flush();
     expect(await t.queue.list()).toEqual([]);
     expect(t.storage.data.has(queueKey(USER))).toBe(false);

@@ -1,5 +1,11 @@
 /** The completion form (design §6.6, FR-7.1): the calibration feed. Every field autosaves. */
-import type { CompletionDraft, CompletionErrors, DraftPart, FailureCode } from '@insmartfix/core';
+import {
+  COMPLETION_LIMITS,
+  type CompletionDraft,
+  CompletionErrors,
+  DraftPart,
+  FailureCode,
+} from '@insmartfix/core';
 import {
   useCallback,
   useImperativeHandle,
@@ -8,7 +14,14 @@ import {
   type ComponentRef,
   type Ref,
 } from 'react';
-import { Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import {
+  Image,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native';
 import { MIN_TARGET, textStyle, useTheme } from '../theme';
 import { AppText, Button } from '../ui';
 import { FailureCodePicker } from './FailureCodePicker';
@@ -37,6 +50,14 @@ export interface CompletionFormProps {
   predicted: string | null | undefined;
   offline?: boolean;
   onChange: (patch: Partial<CompletionDraft>) => void;
+  photos: {
+    busy: boolean;
+    denied: 'camera' | 'library' | null;
+    onOpenSettings: () => void;
+    assetName: string;
+    onAdd: (source: 'camera' | 'library') => void;
+    onRemove: (localId: string) => void;
+  };
   /** Called with the Y offset of a field so the screen can scroll it into view. */
   scrollToY: (y: number) => void;
   ref?: Ref<CompletionFormHandle>;
@@ -59,6 +80,7 @@ export function CompletionForm({
   predicted,
   offline,
   onChange,
+  photos,
   scrollToY,
   ref,
 }: CompletionFormProps) {
@@ -239,6 +261,72 @@ export function CompletionForm({
         <FieldError name="labor_hours" errors={errors} />
       </View>
 
+      <View style={styles.field} onLayout={at('photos')}>
+        <AppText variant="bodyStrong">
+          Photos ({draft.photos.length} of {COMPLETION_LIMITS.photosMax}, optional)
+        </AppText>
+        {draft.photos.map((p, i) => (
+          <View key={p.local_id} style={styles.row} testID={`photo-${i}`}>
+            <Image
+              source={{ uri: p.local_id }}
+              accessibilityLabel={`Photo ${i + 1} of ${draft.photos.length}, taken for ${photos.assetName}`}
+              style={styles.thumb}
+            />
+            <AppText style={styles.flex} tone="secondary">
+              {p.photo_id ? 'Uploaded' : 'Will upload with your report'}
+            </AppText>
+            <Button
+              label="Remove"
+              variant="quiet"
+              accessibilityLabel={`Remove photo ${i + 1}`}
+              testID={`photo-${i}-remove`}
+              onPress={() => photos.onRemove(p.local_id)}
+            />
+          </View>
+        ))}
+        {photos.busy ? (
+          <AppText tone="secondary" accessibilityLiveRegion="polite" testID="photo-preparing">
+            Preparing photo…
+          </AppText>
+        ) : null}
+        {photos.denied ? (
+          <View style={styles.field} testID="photo-denied">
+            <AppText accessibilityRole="alert" variant="bodyStrong">
+              {photos.denied === 'camera'
+                ? 'Camera access is off. Turn it on in Settings.'
+                : 'Photo library access is off. Turn it on in Settings.'}
+            </AppText>
+            <Button
+              label="Open Settings"
+              testID="photo-open-settings"
+              onPress={photos.onOpenSettings}
+            />
+          </View>
+        ) : null}
+        {draft.photos.length >= COMPLETION_LIMITS.photosMax ? (
+          <AppText tone="secondary" testID="photo-limit">
+            {COMPLETION_LIMITS.photosMax} of {COMPLETION_LIMITS.photosMax} photos. Remove one to add
+            another.
+          </AppText>
+        ) : (
+          <View style={[styles.row, styles.wrap]}>
+            <Button
+              label="Take photo"
+              testID="photo-camera"
+              disabled={photos.busy}
+              onPress={() => photos.onAdd('camera')}
+            />
+            <Button
+              label="Choose photo"
+              testID="photo-library"
+              disabled={photos.busy}
+              onPress={() => photos.onAdd('library')}
+            />
+          </View>
+        )}
+        <FieldError name="photos" errors={errors} />
+      </View>
+
       <View style={styles.field} onLayout={at('notes')}>
         <AppText variant="bodyStrong">Root cause / notes</AppText>
         <TextInput
@@ -274,10 +362,12 @@ const styles = StyleSheet.create({
   field: { gap: 8 },
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  wrap: { flexWrap: 'wrap' },
   input: { minHeight: MIN_TARGET + 4, borderRadius: 6, paddingHorizontal: 12 },
   multiline: { minHeight: 96, paddingTop: 10, textAlignVertical: 'top' },
   qty: { width: 72 },
   part: { gap: 8 },
+  thumb: { width: 56, height: 56, borderRadius: 6 },
   choice: {
     flex: 1,
     minHeight: MIN_TARGET,

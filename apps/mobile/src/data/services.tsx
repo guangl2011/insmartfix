@@ -18,6 +18,7 @@ import {
   createAsyncStorage,
   createNetInfoConnectivity,
 } from '../adapters';
+import type { PhotoPort } from '../completion/photos';
 import { getMobileConfig, type MobileConfig } from '../config';
 import { createLiveFetch, createMockBackend, createMockFetch, type AppFetch } from './fetch';
 
@@ -32,10 +33,34 @@ export interface AppServices {
   /** Durable app storage (AsyncStorage). Never holds the token. */
   storage: StoragePort;
   fetch: AppFetch;
+  /** Camera / library, resize and file storage for completion photos (native; faked in tests). */
+  photos: PhotoPort;
   /** The in-process contract mock, when `DATA_SOURCE=mock`. */
   mock: MockApi | null;
   /** Typed `/v1` client over `fetch`, observing `server_time` on every response. */
   createClient(getToken?: TokenSource): ApiClient;
+}
+
+/** Loads the native photo module only when a photo is actually used (keeps it out of tests/boot). */
+function lazyExpoPhotoPort(): PhotoPort {
+  let port: PhotoPort | null = null;
+  const get = () => {
+    if (!port) {
+      // Deliberate lazy native import: keeps expo-file-system / image-picker out of boot and tests.
+      const mod: typeof import('../completion/expoPhotoPort') =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        require('../completion/expoPhotoPort');
+      port = mod.createExpoPhotoPort();
+    }
+    return port;
+  };
+  return {
+    pick: (s) => get().pick(s),
+    store: (u, t, user) => get().store(u, t, user),
+    removeAll: (user) => get().removeAll(user),
+    read: (id) => get().read(id),
+    remove: (id) => get().remove(id),
+  };
 }
 
 export type ServiceOverrides = Partial<Omit<AppServices, 'createClient'>>;
@@ -59,6 +84,7 @@ export function createAppServices(
     visibility: overrides.visibility ?? createAppStateVisibility(),
     storage: overrides.storage ?? createAsyncStorage(),
     fetch: fetchImpl,
+    photos: overrides.photos ?? lazyExpoPhotoPort(),
     mock,
     createClient: (getToken) =>
       createApiClient({

@@ -33,18 +33,6 @@ const storedDraft = async (t: TestServices) => {
 jest.setTimeout(20000);
 
 describe('completion form (M5-T8)', () => {
-  it('T-COMP-1 (client) Save draft never validates: a half-filled form just confirms the save', async () => {
-    const t = await openForm();
-    await type('notes', 'only notes so far');
-    await fireEvent.press(screen.getByTestId('primary-action'));
-    await waitFor(() =>
-      expect(screen.getByTestId('complete-toast')).toHaveTextContent(COMPLETE_COPY.saved),
-    );
-    expect(screen.queryByTestId('failure_code-error')).toBeNull();
-    expect(screen.queryByTestId('labor_hours-error')).toBeNull();
-    expect((await storedDraft(t))?.notes).toBe('only notes so far'); // flushed by the tap
-  });
-
   it('T-COMP-2 the predicted code is offered first as "Confirm: ..."', async () => {
     await openForm();
     const first = await screen.findByTestId('failure-code-COMP-CONTACTOR');
@@ -143,7 +131,7 @@ describe('completion form (M5-T8)', () => {
     expect(await storage.get(queueKey('u1'))).toBeNull(); // the queue was still cleared
   });
 
-  it('one brand primary: Save draft', async () => {
+  it('one brand primary: Submit', async () => {
     await openForm();
     expect(screen.getAllByTestId('primary-action')).toHaveLength(1);
   });
@@ -162,9 +150,9 @@ describe('completion form (M5-T8)', () => {
     expect(teal).toHaveLength(0);
   });
 
-  it('Save draft is labelled as a draft and the screen says where it is kept', async () => {
+  it('Submit is the one primary and the screen says where the draft is kept', async () => {
     await openForm();
-    expect(screen.getByTestId('primary-action')).toHaveAccessibleName('Save draft');
+    expect(screen.getByTestId('primary-action')).toHaveAccessibleName('Submit');
     expect(screen.getByTestId('draft-saved-line')).toHaveTextContent(COMPLETE_COPY.saved);
     expect(screen.getByTestId('labor-hint')).toHaveTextContent('In quarter hours (0.25)');
   });

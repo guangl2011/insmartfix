@@ -6,6 +6,7 @@ import { SessionProvider } from '@/src/auth';
 import { getMobileConfig } from '@/src/config';
 import { getAppServices, ServicesProvider, type AppServices } from '@/src/data';
 import { initCrashReporting } from '@/src/observability/crash';
+import { QueueProvider } from '@/src/queue/QueueProvider';
 import { ThemeProvider, useTheme } from '@/src/theme';
 
 function ThemedStack() {
@@ -38,7 +39,9 @@ export default function RootLayout({ services }: RootLayoutProps = {}) {
       <ThemeProvider>
         <ServicesProvider services={s}>
           <SessionProvider>
-            <ThemedStack />
+            <QueueProvider>
+              <ThemedStack />
+            </QueueProvider>
           </SessionProvider>
         </ServicesProvider>
       </ThemeProvider>

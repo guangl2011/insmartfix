@@ -7,6 +7,7 @@ import {
   createFakeVisibility,
   type FakeClock,
 } from '@insmartfix/core/testing';
+import type { PhotoPort } from '../../src/completion/photos';
 import {
   createAppServices,
   createMockFetch,
@@ -17,7 +18,48 @@ import { getMobileConfig } from '../../src/config';
 
 export const TEST_BASE_URL = 'http://api.test';
 
+/** An in-memory camera/library/file store: `pick` hands out queued fake pictures. */
+export interface FakePhotos extends PhotoPort {
+  files: Map<string, Blob>;
+  next: { width: number; height: number }[];
+  stored: { uri: string; width: number; height: number }[];
+}
+
+export function createFakePhotos(): FakePhotos {
+  const files = new Map<string, Blob>();
+  let seq = 1;
+  const fake: FakePhotos = {
+    files,
+    next: [],
+    stored: [],
+    async pick() {
+      const n = fake.next.shift();
+      return n ? { uri: `file:///picked/${files.size}.jpg`, ...n } : null;
+    },
+    async store(uri, target, userId) {
+      fake.stored.push({ uri, ...target });
+      const id = `file:///docs/${encodeURIComponent(userId)}/photo-${seq++}.jpg`;
+      files.set(id, new Blob(['jpeg-bytes'], { type: 'image/jpeg' }));
+      return id;
+    },
+    async read(id) {
+      const b = files.get(id);
+      if (!b) throw new Error('missing photo');
+      return b;
+    },
+    async remove(id) {
+      files.delete(id);
+    },
+    async removeAll(userId) {
+      for (const k of [...files.keys()])
+        if (k.startsWith(`file:///docs/${encodeURIComponent(userId)}/`)) files.delete(k);
+    },
+  };
+  return fake;
+}
+
 export interface TestServices {
+  photos: FakePhotos;
   services: AppServices;
   mock: MockApi;
   connectivity: ReturnType<typeof createFakeConnectivity>;
@@ -56,6 +98,7 @@ export function createTestServices(opts: TestServiceOptions = {}): TestServices 
   const connectivity = createFakeConnectivity(true);
   const visibility = createFakeVisibility(true);
   const storage = opts.storage ?? createMemoryStorage();
+  const photos = createFakePhotos();
   const services = createAppServices(
     getMobileConfig({ EXPO_PUBLIC_DATA_SOURCE: 'mock', EXPO_PUBLIC_API_BASE_URL: TEST_BASE_URL }),
     {
@@ -64,8 +107,9 @@ export function createTestServices(opts: TestServiceOptions = {}): TestServices 
       connectivity: connectivity.port,
       visibility: visibility.port,
       storage,
+      photos,
       ...(opts.deviceClock ? { clock: createServerClock(opts.deviceClock) } : {}),
     },
   );
-  return { services, mock, connectivity, visibility, storage };
+  return { services, mock, connectivity, visibility, storage, photos };
 }

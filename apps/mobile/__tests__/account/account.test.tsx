@@ -1,5 +1,6 @@
-import { queueKey } from '@insmartfix/core';
+import { createOfflineQueue, queueKey } from '@insmartfix/core';
 import { createDraftStore } from '@insmartfix/core';
+import { WO } from '@insmartfix/contracts/mocks';
 import * as SecureStore from 'expo-secure-store';
 import { Linking } from 'react-native';
 import { createMemoryStorage } from '@insmartfix/core/testing';
@@ -232,7 +233,9 @@ describe('account (M5-T10)', () => {
         calls.push('clear');
         return { ok: true };
       },
-      pauseSync: () => calls.push('pause'),
+      pauseSync: () => {
+        calls.push('pause');
+      },
       wipeLive: async () => {
         calls.push('wipeLive');
       },
@@ -257,5 +260,113 @@ describe('account (M5-T10)', () => {
     });
     await screen.findByTestId('signout-sheet');
     expect(ergonomicsViolations(screen.container)).toEqual([]);
+  });
+
+  it('T-AUTH-13 sign-out pauses and wipes the live offline queue: nothing is sent afterwards', async () => {
+    const t = createTestServices();
+    const u = seedSession(t.mock);
+    t.connectivity.set(false);
+    // A completion queued earlier (another process / earlier session) for this user.
+    const q = createOfflineQueue({
+      userId: u.user_id,
+      storage: t.storage,
+      transport: { uploadPhoto: jest.fn(), complete: jest.fn() } as never,
+      connectivity: t.connectivity.port,
+    });
+    await q.enqueueCompletion(
+      WO.arrived,
+      {
+        failure_code: 'COMP-CONTACTOR',
+        actual_fault_matched: true,
+        parts_used: [],
+        labor_hours: 1,
+        technician_id: 'x',
+      },
+      [],
+    );
+    expect(await t.storage.keys(queueKey(u.user_id))).not.toEqual([]);
+    await renderRouter(appRoutes(t.services), { initialUrl: '/account' });
+    await screen.findByTestId('account-screen');
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await fireEvent.press(await screen.findByTestId('signout-confirm'));
+    await screen.findByTestId('login-screen');
+    expect(await t.storage.keys(queueKey(u.user_id))).toEqual([]);
+    await act(async () => {
+      t.connectivity.set(true); // reconnect: the paused/cleared queue must not send
+    });
+    expect(t.mock.db.workorders.find((w) => w.wo_id === WO.arrived)!.completion).toBeNull();
+  });
+});
+
+describe('sign-out with a live queue (M5-T9 security fixes)', () => {
+  it('H1: sign-out mid-flush sends nothing further, and storage ends up empty', async () => {
+    const sent: string[] = [];
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const t = createTestServices({
+      wrapFetch: (inner) => async (req) => {
+        const path = new URL(req.url).pathname;
+        if (/\/(photos|complete)$/.test(path)) {
+          sent.push(path);
+          await held; // the first request stays in flight
+        }
+        return inner(req);
+      },
+    });
+    const u = seedSession(t.mock);
+    t.connectivity.set(false);
+    for (const n of ['a', 'b']) {
+      const id = `file:///docs/${u.user_id}/${n}.jpg`;
+      t.photos.files.set(id, new Blob(['x'], { type: 'image/jpeg' }));
+    }
+    const q = createOfflineQueue({
+      userId: u.user_id,
+      storage: t.storage,
+      transport: { uploadPhoto: jest.fn(), complete: jest.fn() } as never,
+      connectivity: t.connectivity.port,
+    });
+    await q.enqueuePhoto(WO.arrived, `file:///docs/${u.user_id}/a.jpg`);
+    await q.enqueuePhoto(WO.arrived, `file:///docs/${u.user_id}/b.jpg`);
+    await q.enqueueCompletion(
+      WO.arrived,
+      {
+        failure_code: 'COMP-CONTACTOR',
+        actual_fault_matched: true,
+        parts_used: [],
+        labor_hours: 1,
+        technician_id: 'x',
+      },
+      [],
+    );
+    await renderRouter(appRoutes(t.services), { initialUrl: '/account' });
+    await screen.findByTestId('account-screen');
+    await act(async () => {
+      t.connectivity.set(true); // the live queue starts flushing: the first photo is in flight
+    });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await fireEvent.press(await screen.findByTestId('signout-confirm'));
+    await act(async () => {
+      release();
+    });
+    await screen.findByTestId('login-screen');
+    expect(sent).toHaveLength(1); // only the request already in flight was sent
+    expect(await t.storage.keys(queueKey(u.user_id))).toEqual([]);
+  });
+
+  it("H2: sign-out deletes this user's stored photo files (not another user's)", async () => {
+    const t = createTestServices();
+    const u = seedSession(t.mock);
+    const mine = `file:///docs/${encodeURIComponent(u.user_id)}/p.jpg`;
+    const theirs = 'file:///docs/someone-else/p.jpg';
+    t.photos.files.set(mine, new Blob(['x'], { type: 'image/jpeg' }));
+    t.photos.files.set(theirs, new Blob(['x'], { type: 'image/jpeg' }));
+    await renderRouter(appRoutes(t.services), { initialUrl: '/account' });
+    await screen.findByTestId('account-screen');
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await fireEvent.press(await screen.findByTestId('signout-confirm'));
+    await screen.findByTestId('login-screen');
+    expect(t.photos.files.has(mine)).toBe(false);
+    expect(t.photos.files.has(theirs)).toBe(true);
   });
 });

@@ -17,10 +17,25 @@
     "android": {
       "package": "ai.insmart.fix",
       "edgeToEdgeEnabled": true,
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_COARSE_LOCATION"
+      ]
     },
     "plugins": [
       "expo-router",
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "InsmartFix uses the camera to attach a photo to a completed job.",
+          "photosPermission": "InsmartFix reads a photo you choose to attach to a completed job.",
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-build-properties",
         {
