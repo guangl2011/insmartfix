@@ -21,13 +21,26 @@ import {
 import { getUpstream, type Upstream } from './upstream';
 
 /**
- * The origin browsers use. Behind a TLS-terminating proxy the Next server sees an internal URL,
- * so set `APP_ORIGIN` (e.g. https://app.insmartfix.example) there; otherwise the request's own
- * origin is used (local, compose).
+ * The origin browsers use, for the CSRF check on mutations.
+ *
+ * `APP_ORIGIN` wins when set (required behind a TLS-terminating proxy, where the server sees an
+ * internal scheme and host). Otherwise it is the scheme of the request URL plus the `Host` header
+ * the browser sent. `request.url` itself is not trusted for the host: the standalone image binds
+ * `HOSTNAME=0.0.0.0`, so Next reports `http://0.0.0.0:3000` and every real same-origin request
+ * would be refused. A cross-site page cannot change the `Host` its victim's browser sends, so the
+ * check still compares the attacker's `Origin` against the real target.
  */
-function publicOrigin(request: Request, env: Partial<NodeJS.ProcessEnv> = process.env): string {
+export function publicOrigin(
+  request: Request,
+  env: Partial<NodeJS.ProcessEnv> = process.env,
+): string {
   const configured = env.APP_ORIGIN?.trim().replace(/\/+$/, '');
-  return configured || new URL(request.url).origin;
+  if (configured) return configured;
+  const url = new URL(request.url);
+  const host = request.headers.get('host');
+  return host && /^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host)
+    ? `${url.protocol}//${host}`
+    : url.origin;
 }
 
 export const MAX_BODY_BYTES = 11 * 1024 * 1024; // 10 MB photo + multipart overhead

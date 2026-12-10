@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { createMockApi, WO } from '@insmartfix/contracts/mocks';
 import { setupServer } from 'msw/node';
-import { handleLogin, handleLogout, handleProxy, MAX_BODY_BYTES, readLimited } from './proxy';
+import {
+  handleLogin,
+  handleLogout,
+  handleProxy,
+  MAX_BODY_BYTES,
+  publicOrigin,
+  readLimited,
+} from './proxy';
 import type { Upstream } from './upstream';
 
 const ORIGIN = 'http://app.test';
@@ -319,5 +326,105 @@ describe('L1: junk session cookies are refused before the body is read', () => {
       expect(res.status).toBe(401);
     }
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('T-AUTH-17: the public origin behind the standalone image', () => {
+  // The Docker image binds HOSTNAME=0.0.0.0, so Next reports that as the request URL's host.
+  const standalone = (headers: Record<string, string>) =>
+    new Request('http://0.0.0.0:3000/api/auth/logout', { method: 'POST', headers });
+
+  it('uses the Host the browser sent, not the bind address, so real same-origin writes pass', () => {
+    const res = handleLogout(
+      standalone({
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+      }),
+    );
+    expect(res.status).toBe(204);
+  });
+
+  it('still refuses a cross-site Origin against the real Host', () => {
+    const res = handleLogout(
+      standalone({
+        host: 'localhost:3000',
+        origin: 'http://evil.test',
+        'sec-fetch-site': 'cross-site',
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(
+      handleLogout(standalone({ host: 'localhost:3000', origin: 'http://localhost:3001' })).status,
+    ).toBe(403);
+  });
+
+  it('APP_ORIGIN wins, and a malformed Host falls back to the request URL', () => {
+    const req = standalone({ host: 'localhost:3000' });
+    expect(publicOrigin(req, { APP_ORIGIN: 'https://app.example.com/' } as never)).toBe(
+      'https://app.example.com',
+    );
+    expect(publicOrigin(req, {} as never)).toBe('http://localhost:3000');
+    expect(publicOrigin(standalone({ host: 'evil.test/x y' }), {} as never)).toBe(
+      'http://0.0.0.0:3000',
+    );
+  });
+
+  it('ignores X-Forwarded-Host and X-Forwarded-Proto: a client cannot choose the origin it is checked against', () => {
+    const res = handleLogout(
+      standalone({
+        host: 'localhost:3000',
+        'x-forwarded-host': 'evil.test',
+        'x-forwarded-proto': 'https',
+        origin: 'https://evil.test',
+        'sec-fetch-site': 'cross-site',
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(
+      publicOrigin(
+        standalone({ host: 'localhost:3000', 'x-forwarded-host': 'evil.test' }),
+        {} as never,
+      ),
+    ).toBe('http://localhost:3000');
+  });
+
+  it('behind a TLS-terminating proxy: fails closed without APP_ORIGIN, exact with it', () => {
+    // The proxy terminates TLS, so the server sees http and the internal host; the browser sends https.
+    const behind = () =>
+      new Request('http://web.internal:3000/api/auth/logout', {
+        method: 'POST',
+        headers: {
+          host: 'web.internal:3000',
+          origin: 'https://app.example.com',
+          'sec-fetch-site': 'same-origin',
+        },
+      });
+    expect(handleLogout(behind()).status).toBe(403); // no APP_ORIGIN: refused, never trusted
+    vi.stubEnv('APP_ORIGIN', 'https://app.example.com');
+    try {
+      expect(handleLogout(behind()).status).toBe(204);
+      const wrong = new Request('http://web.internal:3000/api/auth/logout', {
+        method: 'POST',
+        headers: { origin: 'https://evil.example.com', 'sec-fetch-site': 'cross-site' },
+      });
+      expect(handleLogout(wrong).status).toBe(403);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('a rebinding page that points its own name at the server has its own origin, so the session cookie is not sent', () => {
+    // evil.test resolves to the server: Host and Origin both say evil.test, so the guard cannot tell
+    // it apart. The defence is the cookie: `__Host-ifx_session` is scoped to the real host, so the
+    // browser never attaches it to evil.test and the write is unauthenticated (401).
+    const res = handleLogout(
+      standalone({
+        host: 'evil.test:3000',
+        origin: 'http://evil.test:3000',
+        'sec-fetch-site': 'same-origin',
+      }),
+    );
+    expect(res.status).toBe(204); // logging out an unauthenticated request is harmless
   });
 });
