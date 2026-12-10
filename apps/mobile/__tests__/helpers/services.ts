@@ -27,6 +27,7 @@ export interface FakePhotos extends PhotoPort {
 
 export function createFakePhotos(): FakePhotos {
   const files = new Map<string, Blob>();
+  let seq = 1;
   const fake: FakePhotos = {
     files,
     next: [],
@@ -35,9 +36,9 @@ export function createFakePhotos(): FakePhotos {
       const n = fake.next.shift();
       return n ? { uri: `file:///picked/${files.size}.jpg`, ...n } : null;
     },
-    async store(uri, target) {
+    async store(uri, target, userId) {
       fake.stored.push({ uri, ...target });
-      const id = `file:///docs/photo-${files.size + 1}.jpg`;
+      const id = `file:///docs/${encodeURIComponent(userId)}/photo-${seq++}.jpg`;
       files.set(id, new Blob(['jpeg-bytes'], { type: 'image/jpeg' }));
       return id;
     },
@@ -48,6 +49,10 @@ export function createFakePhotos(): FakePhotos {
     },
     async remove(id) {
       files.delete(id);
+    },
+    async removeAll(userId) {
+      for (const k of [...files.keys()])
+        if (k.startsWith(`file:///docs/${encodeURIComponent(userId)}/`)) files.delete(k);
     },
   };
   return fake;

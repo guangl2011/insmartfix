@@ -61,7 +61,12 @@ export interface OfflineQueue {
   retry(itemId: string): Promise<void>;
   /** Drops an item; a discarded photo is also dropped from its WO's completion. */
   discard(itemId: string): Promise<void>;
-  /** Sign-out (FR-8.1): forget everything queued for this user. */
+  /**
+   * Stops the queue for good (sign-out): no new flush starts, a running pass sends nothing more
+   * after the request already in flight, and the returned promise settles when it has stopped.
+   */
+  dispose(): Promise<void>;
+  /** Sign-out (FR-8.1): forget everything queued for this user (waits for an in-flight send). */
   clearAll(): Promise<void>;
   subscribe(listener: (event: QueueEvent) => void): Unsubscribe;
 }
@@ -119,6 +124,8 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   let flushing: Promise<void> | null = null;
   let again = false;
   let paused = false;
+  /** Set by `dispose`: nothing is ever sent again by this instance. */
+  let disposed = false;
   let timer: TimerHandle | undefined;
 
   const emit = (e: QueueEvent) => {
@@ -203,7 +210,11 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
     return outcome;
   }
 
+  /** The item is still queued here and this instance is live: safe to start a request. */
+  const live = (item: QueueItem) => !disposed && state.items.includes(item);
+
   async function sendPhoto(item: PhotoUploadItem): Promise<Outcome> {
+    if (!live(item)) return 'ok';
     let photoId: string;
     try {
       const res = await o.transport.uploadPhoto({
@@ -224,12 +235,15 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   }
 
   async function sendCompletion(item: CompleteItem): Promise<Outcome> {
+    if (!live(item)) return 'ok';
     if (!item.body) {
       // Freeze the body and persist it before the first send; every retry reuses it verbatim.
       const photoIds = item.photoLocalIds.flatMap((l) => resolved(item, l) ?? []);
       item.body = { ...item.report, photo_ids: photoIds };
       await save();
     }
+    // Sign-out may have run while the body was being persisted: check again before sending.
+    if (!live(item)) return 'ok';
     let result: CompletionResult;
     try {
       result = await o.transport.complete({
@@ -240,6 +254,8 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
     } catch (e) {
       return failed(item, e);
     }
+    // Signed out / cleared while the request was in flight: leave storage empty, record nothing.
+    if (!state.items.includes(item)) return 'ok';
     remove(item.id);
     if (!state.items.some((i) => i.woId === item.woId)) delete state.uploaded[item.woId];
     await save();
@@ -256,7 +272,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   function scheduleNext() {
     if (timer !== undefined) clock.clearTimeout(timer);
     timer = undefined;
-    if (paused || !o.connectivity.isOnline()) return;
+    if (paused || disposed || !o.connectivity.isOnline()) return;
     const next = Math.min(...state.items.filter(due).map((i) => i.nextAttemptAt));
     if (Number.isFinite(next)) {
       timer = clock.setTimeout(
@@ -270,7 +286,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   }
 
   async function pass() {
-    while (!paused && o.connectivity.isOnline()) {
+    while (!paused && !disposed && o.connectivity.isOnline()) {
       const now = clock.now();
       const item = state.items.find((i) => due(i) && i.nextAttemptAt <= now);
       if (!item) break;
@@ -281,6 +297,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   }
 
   function run(external: boolean): Promise<void> {
+    if (disposed) return Promise.resolve();
     if (external) paused = false;
     if (flushing) {
       again = true;
@@ -292,7 +309,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
         do {
           again = false;
           await pass();
-        } while (again && !paused);
+        } while (again && !paused && !disposed);
       } finally {
         flushing = null;
         scheduleNext();
@@ -348,6 +365,12 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
         (i): i is CompleteItem => i.kind === 'complete' && i.woId === woId,
       );
       let item: CompleteItem;
+      if (current && current.body && current.status !== 'dead') {
+        // Already sent at least once and not rejected: the outcome may be unknown (a lost
+        // response). Keep the item and its Idempotency-Key; a second Submit must never create
+        // a second completion.
+        return clone(current);
+      }
       if (current && !current.body) {
         item = Object.assign(current, fields, { status: 'pending', nextAttemptAt: clock.now() });
       } else {
@@ -387,9 +410,19 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
       await save();
       kick();
     },
+    async dispose() {
+      disposed = true;
+      paused = true;
+      if (timer !== undefined) clock.clearTimeout(timer);
+      timer = undefined;
+      await flushing?.catch(() => {});
+    },
     async clearAll() {
       await ready;
+      // Empty the state first: a pass in progress finds nothing more to send and the request
+      // already in flight records nothing when it returns.
       state = empty();
+      await flushing?.catch(() => {});
       if (timer !== undefined) clock.clearTimeout(timer);
       timer = undefined;
       // Also drops any set-aside unreadable copy, so nothing of this user's work stays behind.

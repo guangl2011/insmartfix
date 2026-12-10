@@ -52,6 +52,9 @@ export interface CompletionFormProps {
   onChange: (patch: Partial<CompletionDraft>) => void;
   photos: {
     busy: boolean;
+    denied: 'camera' | 'library' | null;
+    onOpenSettings: () => void;
+    assetName: string;
     onAdd: (source: 'camera' | 'library') => void;
     onRemove: (localId: string) => void;
   };
@@ -266,7 +269,7 @@ export function CompletionForm({
           <View key={p.local_id} style={styles.row} testID={`photo-${i}`}>
             <Image
               source={{ uri: p.local_id }}
-              accessibilityLabel={`Photo ${i + 1}`}
+              accessibilityLabel={`Photo ${i + 1} of ${draft.photos.length}, taken for ${photos.assetName}`}
               style={styles.thumb}
             />
             <AppText style={styles.flex} tone="secondary">
@@ -281,8 +284,32 @@ export function CompletionForm({
             />
           </View>
         ))}
-        {draft.photos.length < COMPLETION_LIMITS.photosMax ? (
-          <View style={styles.row}>
+        {photos.busy ? (
+          <AppText tone="secondary" accessibilityLiveRegion="polite" testID="photo-preparing">
+            Preparing photo…
+          </AppText>
+        ) : null}
+        {photos.denied ? (
+          <View style={styles.field} testID="photo-denied">
+            <AppText accessibilityRole="alert" variant="bodyStrong">
+              {photos.denied === 'camera'
+                ? 'Camera access is off. Turn it on in Settings.'
+                : 'Photo library access is off. Turn it on in Settings.'}
+            </AppText>
+            <Button
+              label="Open Settings"
+              testID="photo-open-settings"
+              onPress={photos.onOpenSettings}
+            />
+          </View>
+        ) : null}
+        {draft.photos.length >= COMPLETION_LIMITS.photosMax ? (
+          <AppText tone="secondary" testID="photo-limit">
+            {COMPLETION_LIMITS.photosMax} of {COMPLETION_LIMITS.photosMax} photos. Remove one to add
+            another.
+          </AppText>
+        ) : (
+          <View style={[styles.row, styles.wrap]}>
             <Button
               label="Take photo"
               testID="photo-camera"
@@ -296,7 +323,7 @@ export function CompletionForm({
               onPress={() => photos.onAdd('library')}
             />
           </View>
-        ) : null}
+        )}
         <FieldError name="photos" errors={errors} />
       </View>
 
@@ -335,6 +362,7 @@ const styles = StyleSheet.create({
   field: { gap: 8 },
   flex: { flex: 1 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  wrap: { flexWrap: 'wrap' },
   input: { minHeight: MIN_TARGET + 4, borderRadius: 6, paddingHorizontal: 12 },
   multiline: { minHeight: 96, paddingTop: 10, textAlignVertical: 'top' },
   qty: { width: 72 },

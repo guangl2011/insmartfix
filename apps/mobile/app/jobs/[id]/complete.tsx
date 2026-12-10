@@ -1,12 +1,26 @@
-import { toCompletionReport, validateCompletion, type CompletionErrors } from '@insmartfix/core';
+import {
+  COMPLETION_LIMITS,
+  toCompletionReport,
+  validateCompletion,
+  type CompletionErrors,
+} from '@insmartfix/core';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CompletionForm, type CompletionFormHandle } from '@/src/completion/CompletionForm';
 import { addPhoto } from '@/src/completion/photos';
 import { useCompletionDraft } from '@/src/completion/useCompletionDraft';
 import { useFailureCodes } from '@/src/completion/useFailureCodes';
+import { useSession } from '@/src/auth';
 import { useServices } from '@/src/data';
 import { useWorkOrder } from '@/src/detail/useWorkOrder';
 import { useQueue } from '@/src/queue/QueueProvider';
@@ -22,11 +36,17 @@ export const COMPLETE_COPY = {
   gone: 'This job is no longer available.',
   failed: "Couldn't submit. Your entry is saved on this device.",
   queued: "Saved. We'll send it when you're back online.",
+  authRequired: 'Sign in to send your saved report.',
   success: (asset: string) => `Logged. This updates ${asset}'s record and the system's prediction.`,
   photoFailed: "Couldn't add that photo. Try again.",
+  preparing: 'Preparing photo…',
+  denied: {
+    camera: 'Camera access is off. Turn it on in Settings.',
+    library: 'Photo library access is off. Turn it on in Settings.',
+  },
 } as const;
 
-type Phase = 'editing' | 'submitting' | 'queued' | 'failed' | 'done';
+type Phase = 'editing' | 'submitting' | 'queued' | 'failed' | 'auth' | 'done';
 
 /** Completion form + submit (design §6.6, FR-7.1–7.7): validate, queue (offline-safe), send, success. */
 export default function CompleteScreen() {
@@ -49,16 +69,21 @@ export default function CompleteScreen() {
 
   const services = useServices();
   const q = useQueue();
+  const { user } = useSession();
   const [phase, setPhase] = useState<Phase>('editing');
   const [showErrors, setShowErrors] = useState(false);
   const [busyPhoto, setBusyPhoto] = useState(false);
+  const [denied, setDenied] = useState<'camera' | 'library' | null>(null);
 
-  // After the success copy, go back to the Inbox (never a dead end, design §6.6).
+  // Success is announced once; the contractor leaves with the button (no timed redirect).
   useEffect(() => {
-    if (phase !== 'done') return;
-    const h = services.clock.setTimeout(() => router.replace('/inbox'), 2500);
-    return () => services.clock.clearTimeout(h);
-  }, [phase, services.clock]);
+    if (phase === 'done') {
+      AccessibilityInfo.announceForAccessibility?.(
+        COMPLETE_COPY.success(detail?.asset.name ?? 'the unit'),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- announce on entering `done` only
+  }, [phase]);
 
   const errors = useMemo<CompletionErrors>(
     () => (draft && showErrors ? validateCompletion(draft, codes).errors : {}),
@@ -71,6 +96,8 @@ export default function CompleteScreen() {
       q?.queue.subscribe((e) => {
         if (e.type === 'completed' && e.woId === id) setPhase('done');
         if (e.type === 'dead' && e.item.woId === id) setPhase('failed');
+        // The token was rejected: the saved report is kept for this user and sent after sign-in.
+        if (e.type === 'auth_required') setPhase('auth');
       }),
     [q, id],
   );
@@ -106,8 +133,12 @@ export default function CompleteScreen() {
   const retrySubmit = async () => {
     if (!q || phase === 'submitting') return;
     setPhase('submitting');
-    const left = (await q.queue.list()).find((i) => i.kind === 'complete' && i.woId === id);
-    // `retry` skips the backoff wait and resends the SAME body with the SAME key.
+    const mine = (await q.queue.list()).filter((i) => i.woId === id);
+    // A dead photo (e.g. 413/415) blocks the completion behind it: retry it too. `retry` skips
+    // the backoff and resends the SAME body with the SAME key.
+    for (const item of mine.filter((i) => i.kind === 'photo_upload' && i.status === 'dead'))
+      await q.queue.retry(item.id);
+    const left = mine.find((i) => i.kind === 'complete');
     if (left) await q.queue.retry(left.id);
     else await q.queue.flush();
     const again = (await q.queue.list()).find((i) => i.kind === 'complete' && i.woId === id);
@@ -115,12 +146,17 @@ export default function CompleteScreen() {
   };
 
   const onAddPhoto = async (source: 'camera' | 'library') => {
-    if (!draft || !q) return;
+    if (!draft || !q || !user) return;
+    if (draft.photos.length >= COMPLETION_LIMITS.photosMax) return;
     setBusyPhoto(true);
+    setDenied(null);
+    AccessibilityInfo.announceForAccessibility?.(COMPLETE_COPY.preparing);
     try {
-      const photo = await addPhoto(services.photos, source);
-      if (photo) {
+      const photo = await addPhoto(services.photos, source, user.user_id);
+      if (photo === 'denied') setDenied(source);
+      else if (photo) {
         update({ photos: [...draft.photos, { local_id: photo.localId }] });
+        q.trackPhoto(id, photo.localId);
         // Upload it ahead of the completion (offline: it waits in the queue).
         void q.queue.enqueuePhoto(id, photo.localId);
       }
@@ -154,20 +190,28 @@ export default function CompleteScreen() {
           />
         }
       />
-      {view.status === 'ready' && view.offline ? (
-        <Banner message="You're offline. Your entries are saved on this device." />
-      ) : null}
+      {/* One status banner at a time: queued (with actions) wins over the generic offline one. */}
       {phase === 'queued' ? (
-        <Banner testID="complete-queued" message={COMPLETE_COPY.queued} />
-      ) : null}
-      {phase === 'failed' ? (
-        <View style={styles.content}>
-          <ErrorState
-            testID="complete-failed"
-            message={COMPLETE_COPY.failed}
-            onRetry={() => void retrySubmit()}
-          />
+        <View testID="complete-queued-box">
+          <Banner testID="complete-queued" message={COMPLETE_COPY.queued} />
+          <View style={styles.queuedActions}>
+            <Button
+              label="Retry now"
+              testID="complete-queued-retry"
+              onPress={() => void retrySubmit()}
+            />
+            <Button
+              label="Back to Inbox"
+              variant="quiet"
+              testID="complete-queued-inbox"
+              onPress={() => router.replace('/inbox')}
+            />
+          </View>
         </View>
+      ) : phase === 'auth' ? (
+        <Banner testID="complete-auth" message={COMPLETE_COPY.authRequired} />
+      ) : view.status === 'ready' && view.offline ? (
+        <Banner message="You're offline. Your entries are saved on this device." />
       ) : null}
       {phase === 'done' ? (
         <View style={styles.content} testID="complete-done">
@@ -214,6 +258,15 @@ export default function CompleteScreen() {
         </View>
       ) : (
         <>
+          {phase === 'failed' ? (
+            <View style={styles.failedBox}>
+              <ErrorState
+                testID="complete-failed"
+                message={COMPLETE_COPY.failed}
+                onRetry={() => void retrySubmit()}
+              />
+            </View>
+          ) : null}
           <ScrollView
             ref={scroll}
             keyboardShouldPersistTaps="handled"
@@ -237,6 +290,9 @@ export default function CompleteScreen() {
               onChange={update}
               photos={{
                 busy: busyPhoto,
+                denied,
+                onOpenSettings: () => void Linking.openSettings(),
+                assetName: detail.asset.name,
                 onAdd: (src) => void onAddPhoto(src),
                 onRemove: onRemovePhoto,
               }}
@@ -257,7 +313,12 @@ export default function CompleteScreen() {
               label={phase === 'submitting' ? 'Submitting…' : 'Submit'}
               busy={phase === 'submitting'}
               block
-              onPress={() => void (phase === 'failed' ? retrySubmit() : submit())}
+              // A completion that was already sent once must never be re-created: retry the queued item.
+              onPress={() =>
+                void (phase === 'failed' || phase === 'queued' || phase === 'auth'
+                  ? retrySubmit()
+                  : submit())
+              }
             />
           </View>
         </>
@@ -274,5 +335,7 @@ export default function CompleteScreen() {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   content: { padding: 16, gap: 16 },
+  queuedActions: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingVertical: 8 },
+  failedBox: { paddingHorizontal: 16, paddingTop: 12 },
   bar: { paddingHorizontal: 16, paddingTop: 12, borderTopWidth: 1 },
 });

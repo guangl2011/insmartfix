@@ -20,8 +20,13 @@ export interface QueueApi {
   queue: OfflineQueue;
   /** Starts flushing on reconnect / foreground; returns the stop function. */
   start(): () => void;
-  /** Stops flushing (no new network work); used before the sign-out logout call. */
-  pause(): void;
+  /**
+   * Sign-out: stops the queue for good. No new flush starts and a running pass sends nothing
+   * more after the request already in flight. Resolves when it has stopped.
+   */
+  pause(): Promise<void>;
+  /** Records a stored photo file for a work order so it is deleted after its upload/completion. */
+  trackPhoto(woId: string, localId: string): void;
 }
 
 const QueueContext = createContext<QueueApi | null>(null);
@@ -44,18 +49,40 @@ export function QueueProvider({ children }: { children: ReactNode }) {
       drafts: { clear: (uid, woId) => drafts.clear(uid, woId) },
       generateKey: newIdempotencyKey,
     });
-    let stop: (() => void) | null = null;
-    const pause = () => {
-      stop?.();
-      stop = null;
+    const running: { stop: (() => void) | null } = { stop: null };
+    // Stored photo files per work order, deleted once uploaded (the completion needs only the
+    // server photo_id) and, as a backstop, when the completion is confirmed (FR-8.1 hygiene).
+    const files = new Map<string, Set<string>>();
+    const forget = (woId: string, localId: string) => {
+      files.get(woId)?.delete(localId);
+      void services.photos.remove(localId).catch(() => {});
+    };
+    const offEvents = queue.subscribe((e) => {
+      if (e.type === 'photo_uploaded') forget(e.woId, e.localId);
+      if (e.type === 'completed')
+        for (const id of [...(files.get(e.woId) ?? [])]) forget(e.woId, id);
+    });
+    const pause = async () => {
+      running.stop?.();
+      running.stop = null;
+      offEvents();
+      await queue.dispose();
     };
     return {
       queue,
       pause,
+      trackPhoto: (woId, localId) => {
+        let set = files.get(woId);
+        if (!set) files.set(woId, (set = new Set()));
+        set.add(localId);
+      },
       start: () => {
-        pause();
-        stop = queue.start();
-        return pause;
+        running.stop?.();
+        running.stop = queue.start();
+        return () => {
+          running.stop?.();
+          running.stop = null;
+        };
       },
     };
   }, [api, services, userId]);

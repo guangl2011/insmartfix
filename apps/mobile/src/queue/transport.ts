@@ -12,11 +12,19 @@ function httpError(status: number, error: unknown): Error & { status: number; co
   });
 }
 
+/** The server's photo limit (10 MB). */
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
+
 export function createQueueTransport(api: ApiClient, photos: PhotoPort): QueueTransport {
   return {
     async uploadPhoto({ woId, localId, idempotencyKey }) {
+      const blob = await photos.read(localId);
+      // Client-side guard (the server re-checks): a JPEG of a sane size. A mismatch is a
+      // non-retryable 415 so the queue dead-letters it instead of retrying forever.
+      if (blob.type !== 'image/jpeg' || blob.size === 0 || blob.size > MAX_UPLOAD_BYTES)
+        throw Object.assign(new Error('Unsupported photo'), { status: 415 });
       const form = new FormData();
-      form.append('file', await photos.read(localId), 'photo.jpg');
+      form.append('file', blob, 'photo.jpg');
       const res = await api.POST('/v1/workorders/{wo}/photos', {
         params: { path: { wo: woId }, header: { 'Idempotency-Key': idempotencyKey } },
         body: form as never,

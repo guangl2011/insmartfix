@@ -8,6 +8,7 @@
  */
 import { createDraftStore, queueKey, type StoragePort } from '@insmartfix/core';
 import type { ApiClient } from '@insmartfix/contracts';
+import type { PhotoPort } from '../completion/photos';
 import type { ClearResult } from '../auth';
 import { detailCachePrefix } from '../detail/useWorkOrder';
 
@@ -20,9 +21,11 @@ export interface SignOutDeps {
    * Called before the logout POST: pause queue flushing so nothing is sent mid sign-out. Wire to
    * the live OfflineQueue when it exists (M5-T8/T9).
    */
-  pauseSync?: () => void;
+  pauseSync?: () => void | Promise<void>;
   /** Wipes LIVE queue / draft-store instances (`queue.clearAll()`, `drafts.clearAllForUser()`). */
   wipeLive?: () => Promise<void>;
+  /** Stored completion photos are deleted for this user (FR-8.1). */
+  photos?: PhotoPort;
 }
 
 export interface SignOutResult {
@@ -57,7 +60,11 @@ async function deleteKeys(storage: StoragePort, prefix: string, exact?: string) 
  * cached job) never prevents the offline queue (which holds completion notes) or drafts from being
  * cleared. Rejects afterwards if any step failed, so the caller can report it.
  */
-export async function wipeUserData(storage: StoragePort, userId: string): Promise<void> {
+export async function wipeUserData(
+  storage: StoragePort,
+  userId: string,
+  photos?: PhotoPort,
+): Promise<void> {
   const steps = [
     async () => {
       const store = createDraftStore(storage);
@@ -70,6 +77,10 @@ export async function wipeUserData(storage: StoragePort, userId: string): Promis
     // Exact queue key plus `:`-suffixed copies. A bare prefix would also match another user's key
     // (`queue:u1` vs `queue:u10`).
     () => deleteKeys(storage, `${queueKey(userId)}:`, queueKey(userId)),
+    // Photo files copied into the app's document directory for this user.
+    async () => {
+      await photos?.removeAll(userId);
+    },
     // The cached work orders (packets) of this user (FR-3.8).
     () => deleteKeys(storage, detailCachePrefix(userId)),
   ];
@@ -80,7 +91,8 @@ export async function wipeUserData(storage: StoragePort, userId: string): Promis
 
 export async function signOut(deps: SignOutDeps): Promise<SignOutResult> {
   let revoked = false;
-  deps.pauseSync?.();
+  // Stop the queue before anything is revoked: nothing is sent once sign-out has begun.
+  const paused = Promise.resolve(deps.pauseSync?.()).catch(() => {});
   try {
     const res = await deps.api.POST('/v1/auth/logout');
     // A 401 means the token is already invalid, which is what logout wanted.
@@ -89,7 +101,8 @@ export async function signOut(deps: SignOutDeps): Promise<SignOutResult> {
     revoked = false;
   }
   const cleared = await deps.clearLocalSession();
+  await paused;
   await deps.wipeLive?.().catch(() => {});
-  await wipeUserData(deps.storage, deps.userId).catch(() => {});
+  await wipeUserData(deps.storage, deps.userId, deps.photos).catch(() => {});
   return { revoked, cleared: cleared.ok };
 }

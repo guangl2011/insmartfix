@@ -56,7 +56,8 @@ function lazyExpoPhotoPort(): PhotoPort {
   };
   return {
     pick: (s) => get().pick(s),
-    store: (u, t) => get().store(u, t),
+    store: (u, t, user) => get().store(u, t, user),
+    removeAll: (user) => get().removeAll(user),
     read: (id) => get().read(id),
     remove: (id) => get().remove(id),
   };

@@ -63,6 +63,7 @@ export default function AccountScreen() {
       // Drop pending autosaves of the live draft store so none is written back after the wipe.
       // Stop flushing before the logout POST, then forget the live queue and autosaves.
       pauseSync: () => queue?.pause(),
+      photos: services.photos,
       wipeLive: async () => {
         await Promise.allSettled([
           getDraftStore(services).clearAllForUser(user.user_id),
