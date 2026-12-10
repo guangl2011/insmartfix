@@ -7,7 +7,7 @@ second undo of the same event also trips the partial unique index on `corrects_e
 """
 
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -72,7 +72,8 @@ def transition(
     completed = dispatch.state == "COMPLETED"
     # `now` was read before this request waited for the row lock; never stamp an event earlier than
     # one a concurrent request already committed, or the (at, id) fold would reorder the history.
-    at = max([now, *(e.at for e in events)])
+    # Strictly later: ties would fall back to the random event id.
+    at = max([now, *(e.at + timedelta(microseconds=1) for e in events)])
     try:
         if body.action is TransitionAction.ADVANCE:
             stage = check_advance(events, body.stage.value if body.stage else None, completed)

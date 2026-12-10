@@ -267,4 +267,4 @@ def test_T_LIFE_3_event_time_never_precedes_an_earlier_committed_event(
     assert res.lifecycle_stage == "ARRIVED"
     rows = _events(app_engine, wo)
     assert [r["stage"] for r in rows] == ["EN_ROUTE", "ARRIVED"]
-    assert rows[1]["at"] >= rows[0]["at"]
+    assert rows[1]["at"] > rows[0]["at"]
