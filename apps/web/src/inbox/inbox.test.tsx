@@ -141,6 +141,7 @@ describe('T-INBOX-2: cards in the inbox (FR-2.3, FR-2.8)', () => {
 describe('T-INBOX-6: empty states (FR-2.7)', () => {
   it('shows the exact empty-offers copy and collapses an empty Active group', () => {
     view(schedule());
+    expect(screen.getByTestId('empty-offers').closest('li')).not.toBeNull(); // valid list markup
     expect(screen.getByTestId('empty-offers')).toHaveTextContent(
       "No open offers right now. We'll show new dispatch here the moment it arrives.",
     );

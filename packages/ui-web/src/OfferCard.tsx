@@ -54,7 +54,7 @@ export function OfferCard({
       aria-disabled={dimmed || undefined}
       className={cx(
         'flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-4',
-        dimmed && 'opacity-70',
+        dimmed && 'opacity-85',
         className,
       )}
     >

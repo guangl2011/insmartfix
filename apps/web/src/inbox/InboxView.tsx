@@ -36,7 +36,9 @@ export function InboxView({ schedule }: InboxViewProps) {
     <div className="flex flex-col gap-6 p-4">
       <Group title="Offers" count={offers.length} headingId="offers-heading">
         {offers.length === 0 ? (
-          <EmptyState data-testid="empty-offers" message={EMPTY_OFFERS} />
+          <li>
+            <EmptyState data-testid="empty-offers" message={EMPTY_OFFERS} />
+          </li>
         ) : (
           offers.map((o) => (
             <li key={o.wo_id}>

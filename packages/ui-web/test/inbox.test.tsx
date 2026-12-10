@@ -111,7 +111,7 @@ describe('T-INBOX-2: OfferCard anatomy (FR-2.3)', () => {
       />,
     );
     expect(screen.getByTestId(`offer-${offer.wo_id}`)).toHaveAttribute('aria-disabled', 'true');
-    expect(screen.getByTestId(`offer-${offer.wo_id}`)).toHaveClass('opacity-70');
+    expect(screen.getByTestId(`offer-${offer.wo_id}`)).toHaveClass('opacity-85');
   });
 
   it('T-ERGO-1: the card link is a >= 44 px target; axe is clean', async () => {
