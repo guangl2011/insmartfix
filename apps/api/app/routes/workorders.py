@@ -18,10 +18,12 @@ from app.contract.workorders import (
 )
 from app.core.idempotency import canonical_hash, idempotency_request
 from app.db.session import get_db
+from app.decision_engine.stub import StubDecisionEngine
 from app.identity_gate.deps import Authorized, gated_router
 from app.identity_gate.policy import Action
 from app.routes import API_PREFIX
 from app.routes._stub import not_implemented
+from app.workorders.detail import EngineDecisionSource, build_detail
 from app.workorders.transition import transition
 
 router = gated_router(prefix=API_PREFIX, tags=["workorders"])
@@ -34,11 +36,19 @@ TRANSITION_ROUTE = API_PREFIX + "/workorders/{wo}/transition"
     action=Action.GET_WO,
     operation_id="get_workorder",
     response_model=WorkOrderDetail | OwnerWorkOrderDetail,
-    responses=error_responses(401, 403, 404, 422, 501),
+    responses=error_responses(401, 403, 404, 422),
 )
-def get_workorder(target: Authorized) -> JSONResponse:
+def get_workorder(target: Authorized, db: DbSession) -> WorkOrderDetail | OwnerWorkOrderDetail:
     """Detail + packet. Contractor view omits `ranked_candidates`; owner/FM view has it (FR-3.5)."""
-    return not_implemented()
+    assert target.wo is not None  # noqa: S101 — the gate resolved the WO
+    return build_detail(
+        db,
+        target.wo.wo_id,
+        contractor_id=target.contractor_id,
+        owner_view=target.principal.contractor_id is None,
+        now=now(),
+        decisions=EngineDecisionSource(db, StubDecisionEngine(db)),
+    )
 
 
 @router.post(

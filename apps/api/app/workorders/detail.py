@@ -27,7 +27,8 @@ from app.contract.workorders import (
     RankedCandidate,
     WorkOrderDetail,
 )
-from app.db.models import Contractor, DispatchCandidate, MemoryEvent
+from app.db.models import Asset, Contractor, DispatchCandidate, MemoryEvent
+from app.decision_engine.port import DecisionEngine
 from app.workorders.summary import NullTeaserSource, TeaserSource, summary_for_workorder
 
 NO_HISTORY_SUMMARY = "No history on this asset yet."
@@ -49,6 +50,26 @@ class NullDecisionSource:
 
     def decision(self, asset_id: UUID, symptom: str) -> AssetDecision:
         return AssetDecision(Decision(evidence_summary=NO_HISTORY_SUMMARY), None, None)
+
+
+class EngineDecisionSource:
+    """Adapts the Decision Engine port to the detail builder. An asset the engine has no packet for
+    gets the honest no-history decision (FR-3.4); nothing is fabricated."""
+
+    def __init__(self, db: Session, engine: DecisionEngine) -> None:
+        self.db = db
+        self.engine = engine
+
+    def decision(self, asset_id: UUID, symptom: str) -> AssetDecision:
+        asset = self.db.get(Asset, asset_id)
+        found = self.engine.get_packet(asset) if asset is not None else None
+        if found is None:
+            return NullDecisionSource().decision(asset_id, symptom)
+        return AssetDecision(
+            Decision.model_validate(found.decision),
+            Packet.model_validate(found.packet),
+            found.predicted_failure_code,
+        )
 
 
 def lifecycle_history(db: Session, wo_id: UUID) -> list[LifecycleEvent]:

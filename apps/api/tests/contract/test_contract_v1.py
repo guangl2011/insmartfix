@@ -215,6 +215,7 @@ IMPLEMENTED = {
     "decline_my_offer",
     "upload_workorder_photo",
     "transition_workorder",
+    "get_workorder",
 }
 
 
