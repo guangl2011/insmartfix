@@ -69,8 +69,11 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
   const me = useMaybeMe();
   const storage = useMemo(() => createLocalStorage(), []);
   const [openJob, setOpenJob] = useState<WorkOrderDetail | null>(null);
+  // The card to refocus when the in-place read closes (WCAG 2.4.3).
+  const returnFocusTo = useRef<string | null>(null);
   const openOffline = useCallback(
     (woId: string) => {
+      returnFocusTo.current = woId;
       if (!me) return setToast(NOT_SAVED_TOAST);
       void readCachedDetail(storage, me.user_id, woId).then((d) =>
         d ? setOpenJob(d) : setToast(NOT_SAVED_TOAST),
@@ -78,6 +81,12 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
     },
     [me, storage],
   );
+  useEffect(() => {
+    if (openJob || !returnFocusTo.current) return;
+    const id = returnFocusTo.current;
+    returnFocusTo.current = null;
+    document.querySelector<HTMLElement>(`a[href="/jobs/${id}"]`)?.focus();
+  }, [openJob]);
   const [declineFor, setDeclineFor] = useState<string | null>(null);
   const [declining, setDeclining] = useState(false);
 

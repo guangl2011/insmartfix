@@ -446,8 +446,21 @@ describe('T-WO-6: opening a job offline reads the last packet in place (FR-3.8)'
     expect(screen.getByTestId('detail-header')).toHaveTextContent('RTU-a');
     expect(screen.getByTestId('action-primary')).toBeDisabled();
     expect(push).not.toHaveBeenCalled();
+    expect(screen.getByTestId('detail-back')).toHaveFocus(); // focus moves into the in-place view
     await user.click(screen.getByTestId('detail-back'));
     expect(await screen.findByTestId('offer-a')).toBeInTheDocument();
+    // ...and returns to the card that was tapped
+    await waitFor(() => expect(screen.getByRole('link', { name: /RTU-a/ })).toHaveFocus());
+    expect(screen.queryByTestId('detail-stale')).not.toBeInTheDocument();
+  });
+
+  it('leaves ctrl/meta/middle clicks to the browser while offline', async () => {
+    await writeCachedDetail(createLocalStorage(), 'u1', cachedJob());
+    setup({ schedule: () => sched([card('a', 4)]) }, world({ online: false }));
+    const link = await screen.findByRole('link', { name: /RTU-a/ });
+    expect(fireEvent.click(link, { ctrlKey: true })).toBe(true);
+    expect(fireEvent.click(link, { metaKey: true })).toBe(true);
+    expect(fireEvent.click(link, { button: 1 })).toBe(true);
     expect(screen.queryByTestId('detail-stale')).not.toBeInTheDocument();
   });
 

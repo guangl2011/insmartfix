@@ -15,6 +15,8 @@ export function BackLink({ onBack }: BackLinkProps) {
         type="button"
         aria-label="Back to inbox"
         data-testid="detail-back"
+        // The in-place read replaced the inbox, so focus moves to its first control (WCAG 2.4.3).
+        autoFocus
         onClick={onBack}
         className={`${className} bg-transparent p-0`}
       >

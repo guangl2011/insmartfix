@@ -20,6 +20,16 @@ export function JobLink({ href, onClick, ...rest }: ComponentProps<typeof Link>)
       {...rest}
       onClick={(e) => {
         onClick?.(e);
+        // Leave modified and non-primary clicks (new tab) to the browser.
+        if (
+          e.defaultPrevented ||
+          e.metaKey ||
+          e.ctrlKey ||
+          e.shiftKey ||
+          e.altKey ||
+          e.button !== 0
+        )
+          return;
         if (!online && open && typeof href === 'string') {
           e.preventDefault();
           open(href.split('/').pop() ?? '');

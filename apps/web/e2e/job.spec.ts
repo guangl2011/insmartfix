@@ -100,6 +100,8 @@ test.describe('Work-order detail', () => {
     await expect(page).toHaveURL(/\/inbox$/);
 
     await context.setOffline(true);
+    // `JobLink` branches on the connectivity event, so wait for it before tapping (no race).
+    await expect(page.getByTestId('offline-banner')).toContainText("You're offline");
     await page.locator(`a[href="${href}"]`).first().click();
     await expect(page.getByTestId('detail-stale')).toContainText("You're offline");
     await expect(page.getByTestId('detail-header')).toBeVisible();
