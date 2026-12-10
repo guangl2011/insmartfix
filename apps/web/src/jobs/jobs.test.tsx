@@ -224,9 +224,15 @@ describe('T-WO-5: one primary per state (FR-3.7)', () => {
     expect(screen.queryByTestId('action-bar')).not.toBeInTheDocument();
   });
 
-  it('lifecycle primaries render disabled until M4-T8 and M4-T9 wire them', () => {
-    setup(full({ dispatch_state: 'ACCEPTED' } as never));
+  it('Start completion renders disabled until M4-T9 wires it, and says so', () => {
+    setup(full({ dispatch_state: 'IN_PROGRESS', lifecycle_stage: 'ARRIVED' } as never));
     expect(screen.getByTestId('action-primary')).toBeDisabled();
+    expect(screen.queryByTestId('detail-decline')).not.toBeInTheDocument();
+  });
+
+  it('Mark en route is live (M4-T8)', () => {
+    setup(full({ dispatch_state: 'ACCEPTED' } as never));
+    expect(screen.getByTestId('action-primary')).toBeEnabled();
     expect(screen.queryByTestId('detail-decline')).not.toBeInTheDocument();
   });
 });
@@ -354,7 +360,7 @@ describe('stale copies are read-only (ux gate P2)', () => {
 
 describe('disabled lifecycle primaries explain themselves (ux gate P2)', () => {
   it('shows a hint tied to the button with aria-describedby', () => {
-    setup(full({ dispatch_state: 'ACCEPTED' } as never));
+    setup(full({ dispatch_state: 'IN_PROGRESS', lifecycle_stage: 'ARRIVED' } as never));
     const hint = screen.getByTestId('action-hint');
     expect(hint).toHaveTextContent(DETAIL_COPY.lifecycleHint);
     expect(screen.getByTestId('action-primary')).toHaveAttribute('aria-describedby', hint.id);

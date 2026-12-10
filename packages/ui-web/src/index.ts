@@ -18,6 +18,7 @@ export { ageLabel, percent } from './format';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorState, type ErrorStateProps } from './ErrorState';
 export { HealthScore, type HealthScoreProps } from './HealthScore';
+export { LifecycleTracker, type LifecycleTrackerProps } from './LifecycleTracker';
 export { matchLabel, OfferCard, type OfferCardProps } from './OfferCard';
 export {
   NO_HISTORY_COPY,
@@ -39,4 +40,5 @@ export {
   type DispatchLabelKey,
   type StatusChipProps,
 } from './StatusChip';
+export { UNDO_WINDOW_MS, UndoNotice, type UndoNoticeProps } from './UndoNotice';
 export { TOAST_MS, Toast, type ToastProps } from './Toast';

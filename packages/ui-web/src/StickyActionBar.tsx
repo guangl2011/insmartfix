@@ -15,6 +15,8 @@ export interface StickyActionBarProps {
   secondary?: ReactNode;
   /** Why the primary is not available right now; tied to the button with `aria-describedby`. */
   hint?: string;
+  /** A transient row above the buttons (the Undo notice after a logged step). */
+  notice?: ReactNode;
   className?: string;
 }
 
@@ -31,6 +33,7 @@ export function StickyActionBar({
   onPrimary,
   secondary,
   hint,
+  notice,
   className,
 }: StickyActionBarProps) {
   const hintId = useId();
@@ -42,6 +45,7 @@ export function StickyActionBar({
         className,
       )}
     >
+      {notice ? <div className="-mx-4 basis-full">{notice}</div> : null}
       {hint ? (
         <p
           id={hintId}

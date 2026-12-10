@@ -2,10 +2,18 @@
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { OFFER_UNAVAILABLE_TOAST } from '@insmartfix/core';
-import { apiErrorInfo, newIdempotencyKey, type WorkOrderDetail } from '@insmartfix/contracts';
+import {
+  apiErrorInfo,
+  newIdempotencyKey,
+  type LifecycleStage,
+  type TransitionResponse,
+  type WorkOrderDetail,
+} from '@insmartfix/contracts';
 import {
   DeclineSheet,
   DecisionSummaryCard,
+  LifecycleTracker,
+  UndoNotice,
   ErrorState,
   matchLabel,
   NoHistoryPanel,
@@ -29,11 +37,25 @@ export const DETAIL_COPY = {
   loadFailed: "Couldn't load this job",
   refreshFailed: "Couldn't refresh this job. Showing the last packet you loaded.",
   offlineCopy: "You're offline. Showing the last packet you loaded.",
-  lifecycleHint: "Updating this job's stage isn't available on the web yet.",
+  lifecycleHint: "Completing this job isn't available on the web yet.",
+  stepInvalid: 'That step was already recorded. Showing the latest.',
+  undone: 'Undone.',
   gone: 'This job is no longer available.',
   actionFailed: "Couldn't reach the server. Please try again.",
   offlineAction: "You're offline. Reconnect to respond to this offer.",
 } as const;
+
+type StepKind = 'en_route' | 'arrived';
+const STAGE_OF: Record<StepKind, LifecycleStage> = { en_route: 'EN_ROUTE', arrived: 'ARRIVED' };
+/** The inline confirm and the Undo notice (D§6.5, FR-6.2). */
+export const CONFIRM_COPY: Record<StepKind, string> = {
+  en_route: 'Mark en route? This is logged.',
+  arrived: 'Mark arrived? This is logged.',
+};
+const DONE_COPY: Record<StepKind, string> = {
+  en_route: 'Marked en route.',
+  arrived: 'Marked arrived.',
+};
 
 export interface JobViewProps {
   detail: WorkOrderDetail;
@@ -108,6 +130,87 @@ export function JobView({
   const [declining, setDeclining] = useState(false);
 
   const toLogin = useCallback(() => router.replace('/login'), [router]);
+
+  // Lifecycle (FR-6.1 to FR-6.4): confirm, advance, then a 10 s Undo. The stage is server state.
+  const [confirming, setConfirming] = useState<StepKind | null>(null);
+  const [stepping, setStepping] = useState(false);
+  const stepLock = useRef(false);
+  const [undo, setUndo] = useState<{ eventId: string; step: StepKind } | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const expireUndo = useCallback(() => setUndo(null), []);
+
+  function applyTransition(data: TransitionResponse) {
+    setOverride({
+      ...detail,
+      lifecycle_stage: data.lifecycle_stage,
+      lifecycle_history: data.history,
+      // Both stages sit inside the backend IN_PROGRESS; undoing the first one is back to ACCEPTED.
+      dispatch_state: data.lifecycle_stage ? 'IN_PROGRESS' : 'ACCEPTED',
+      last_advanced_at: data.server_time,
+      server_time: data.server_time,
+    });
+  }
+
+  async function onStep(step: StepKind) {
+    if (stepLock.current) return;
+    if (!online) return setToast(DETAIL_COPY.offlineAction);
+    stepLock.current = true;
+    setStepping(true);
+    try {
+      const res = await browserApi.POST('/v1/workorders/{wo}/transition', {
+        params: {
+          path: { wo: detail.wo_id },
+          header: { 'Idempotency-Key': newIdempotencyKey() },
+        },
+        body: { action: 'advance', stage: STAGE_OF[step] },
+      });
+      if (res.data) {
+        applyTransition(res.data);
+        setConfirming(null);
+        setUndo({ eventId: res.data.event_id, step });
+      } else if (res.response.status === 401) toLogin();
+      else if (res.response.status === 409) {
+        // Out of order or already recorded elsewhere (another device): show the server's truth.
+        setConfirming(null);
+        setToast(DETAIL_COPY.stepInvalid);
+        router.refresh();
+      } else setToast(DETAIL_COPY.actionFailed);
+    } catch {
+      setToast(DETAIL_COPY.actionFailed);
+    } finally {
+      stepLock.current = false;
+      setStepping(false);
+    }
+  }
+
+  async function onUndo() {
+    if (!undo) return;
+    if (!online) return setToast(DETAIL_COPY.offlineAction);
+    setUndoing(true);
+    try {
+      const res = await browserApi.POST('/v1/workorders/{wo}/transition', {
+        params: {
+          path: { wo: detail.wo_id },
+          header: { 'Idempotency-Key': newIdempotencyKey() },
+        },
+        body: { action: 'undo', corrects_event_id: undo.eventId },
+      });
+      if (res.data) {
+        applyTransition(res.data);
+        setUndo(null);
+        setToast(DETAIL_COPY.undone);
+      } else if (res.response.status === 401) toLogin();
+      else if (res.response.status === 409) {
+        setUndo(null);
+        setToast(DETAIL_COPY.stepInvalid);
+        router.refresh();
+      } else setToast(DETAIL_COPY.actionFailed);
+    } catch {
+      setToast(DETAIL_COPY.actionFailed);
+    } finally {
+      setUndoing(false);
+    }
+  }
 
   async function onAccept() {
     if (acceptLock.current) return;
@@ -221,6 +324,12 @@ export function JobView({
                 label={dispatchLabel(detail.dispatch_state, detail.lifecycle_stage)}
               />
             </div>
+            {['ACCEPTED', 'IN_PROGRESS', 'COMPLETED'].includes(detail.dispatch_state) ? (
+              <LifecycleTracker
+                stage={detail.lifecycle_stage ?? null}
+                completed={detail.dispatch_state === 'COMPLETED'}
+              />
+            ) : null}
             <p className="m-0 text-body text-secondary">
               {matchLabel(detail.match_score)} · {detail.match_reason}
             </p>
@@ -239,13 +348,37 @@ export function JobView({
 
         {action ? (
           <StickyActionBar
-            label={action.label}
-            busy={accepting}
-            busyLabel="Accepting…"
+            label={confirming ? 'Confirm' : action.label}
+            busy={accepting || stepping}
+            busyLabel={accepting ? 'Accepting…' : 'Saving…'}
             // A copy we know is stale must not be accepted: the offer may be long gone.
-            disabled={!online || declining || !!stale}
-            hint={action.kind === 'accept' ? undefined : DETAIL_COPY.lifecycleHint}
-            onPrimary={action.kind === 'accept' ? () => void onAccept() : undefined}
+            disabled={!online || declining || undoing || !!stale}
+            hint={
+              confirming
+                ? CONFIRM_COPY[confirming]
+                : action.kind === 'complete'
+                  ? DETAIL_COPY.lifecycleHint
+                  : undefined
+            }
+            onPrimary={
+              action.kind === 'accept'
+                ? () => void onAccept()
+                : action.kind === 'complete'
+                  ? undefined
+                  : confirming
+                    ? () => void onStep(confirming)
+                    : () => setConfirming(action.kind as StepKind)
+            }
+            notice={
+              undo ? (
+                <UndoNotice
+                  message={DONE_COPY[undo.step]}
+                  busy={undoing}
+                  onUndo={() => void onUndo()}
+                  onExpire={expireUndo}
+                />
+              ) : undefined
+            }
             secondary={
               isOffer ? (
                 <Button
@@ -256,6 +389,15 @@ export function JobView({
                   onClick={() => setDeclineOpen(true)}
                 >
                   Decline
+                </Button>
+              ) : confirming ? (
+                <Button
+                  variant="quiet"
+                  data-testid="step-cancel"
+                  disabled={stepping}
+                  onClick={() => setConfirming(null)}
+                >
+                  Cancel
                 </Button>
               ) : undefined
             }
