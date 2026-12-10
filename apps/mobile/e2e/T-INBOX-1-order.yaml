@@ -1,0 +1,15 @@
+# T-INBOX-1 (D I): offers and active jobs render as two groups. Exact ordering is asserted in jest
+# (core sortOffers/sortActive); here the seeded mock backend must show both groups.
+appId: ai.insmart.fix
+name: T-INBOX-1 inbox shows offers and active jobs
+tags:
+  - T-INBOX-1
+---
+- runFlow: subflows/login.yaml
+- assertVisible:
+    id: 'inbox-offers'
+- assertVisible: 'Offers (3)'
+- assertVisible: 'Compressor tripping breaker'
+- scrollUntilVisible:
+    element: 'Active jobs (2)'
+- takeScreenshot: T-INBOX-1-groups
