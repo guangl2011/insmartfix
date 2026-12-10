@@ -14,3 +14,8 @@ export function useMe(): MeResponse {
   if (!me) throw new Error('useMe must be used inside <IdentityProvider>');
   return me;
 }
+
+/** The signed-in user if there is a provider above, else null (components that also render in tests). */
+export function useMaybeMe(): MeResponse | null {
+  return useContext(Ctx);
+}

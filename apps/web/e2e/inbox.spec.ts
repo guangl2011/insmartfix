@@ -61,9 +61,9 @@ test.describe('Inbox', () => {
     await page.goto('/inbox');
     await context.setOffline(true);
     await expect(page.getByTestId('offline-banner')).toContainText("You're offline");
-    await expect(page.getByRole('article').first()).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByRole('article').first()).toHaveAttribute('data-dimmed', 'true');
     await context.setOffline(false);
-    await expect(page.getByRole('article').first()).not.toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByRole('article').first()).not.toHaveAttribute('data-dimmed', 'true');
   });
 
   test('T-SLA-2: a device clock 5 minutes fast does not change the countdown', async ({ page }) => {

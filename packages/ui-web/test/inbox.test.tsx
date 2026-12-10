@@ -100,7 +100,7 @@ describe('T-INBOX-2: OfferCard anatomy (FR-2.3)', () => {
       <OfferCard offer={offer} variant="offer" href="/x" actions={<button>Accept</button>} />,
     );
     expect(screen.getByRole('button', { name: 'Accept' })).toBeInTheDocument();
-    expect(screen.getByTestId(`offer-${offer.wo_id}`)).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByTestId(`offer-${offer.wo_id}`)).not.toHaveAttribute('data-dimmed');
     rerender(
       <OfferCard
         offer={offer}
@@ -110,7 +110,10 @@ describe('T-INBOX-2: OfferCard anatomy (FR-2.3)', () => {
         actions={<button>Accept</button>}
       />,
     );
-    expect(screen.getByTestId(`offer-${offer.wo_id}`)).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByTestId(`offer-${offer.wo_id}`)).toHaveAttribute('data-dimmed', 'true');
+    // the card link stays usable offline: no aria-disabled on the card or the link
+    expect(screen.getByTestId(`offer-${offer.wo_id}`)).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('link')).toBeEnabled();
     expect(screen.getByTestId(`offer-${offer.wo_id}`)).toHaveClass('opacity-85');
   });
 

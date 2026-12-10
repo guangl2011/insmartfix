@@ -13,15 +13,24 @@ export {
   type DeclineReason,
   type DeclineSheetProps,
 } from './DeclineSheet';
+export { DecisionSummaryCard, type DecisionSummaryCardProps } from './DecisionSummaryCard';
+export { ageLabel, percent } from './format';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorState, type ErrorStateProps } from './ErrorState';
 export { HealthScore, type HealthScoreProps } from './HealthScore';
 export { matchLabel, OfferCard, type OfferCardProps } from './OfferCard';
+export {
+  NO_HISTORY_COPY,
+  NoHistoryPanel,
+  PreDiagnosticPacket,
+  type PreDiagnosticPacketProps,
+} from './PreDiagnosticPacket';
 export { RiskBadge, riskLabel, type RiskBadgeProps } from './RiskBadge';
 export { Sheet, type SheetProps } from './Sheet';
 export { Skeleton, SkeletonList, type SkeletonListProps, type SkeletonProps } from './Skeleton';
 export { SlaCountdown, type SlaCountdownProps } from './SlaCountdown';
 export { Spinner } from './Spinner';
+export { StickyActionBar, type StickyActionBarProps } from './StickyActionBar';
 export {
   DISPATCH_LABELS,
   StatusChip,

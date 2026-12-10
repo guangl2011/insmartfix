@@ -1,9 +1,8 @@
 'use client';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { OFFER_UNAVAILABLE_TOAST, sortActive, sortOffers } from '@insmartfix/core';
-import type { OfferSummary, ScheduleResponse } from '@insmartfix/contracts';
+import type { OfferSummary, ScheduleResponse, WorkOrderDetail } from '@insmartfix/contracts';
 import {
   AcceptDeclineActions,
   DeclineSheet,
@@ -13,7 +12,11 @@ import {
   Toast,
   type DeclineReason,
 } from '@insmartfix/ui-web';
-import { useOnline, useShellPorts } from '../shell';
+import { useMaybeMe, useOnline, useShellPorts } from '../shell';
+import { createLocalStorage } from '../adapters';
+import { readCachedDetail } from '../jobs/cache';
+import { JobView } from '../jobs/JobView';
+import { JobLink, OfflineOpenContext } from './JobLink';
 import { OfferSla } from './useSla';
 import { useInboxSync, type InboxSyncDeps } from './useInboxSync';
 
@@ -23,6 +26,7 @@ export const LOAD_ERROR = "Couldn't load your jobs";
 export const OFFLINE_ACTION_TOAST =
   'You need a connection to do that. Try again when you are back online.';
 export const ACCEPT_FAILED_TOAST = "Couldn't accept this offer. Try again.";
+export const NOT_SAVED_TOAST = "This job isn't saved on this device. Reconnect to open it.";
 export const DECLINE_FAILED_TOAST = "Couldn't decline this offer. Try again.";
 
 export interface InboxViewProps {
@@ -44,8 +48,8 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
   const inbox = useInboxSync(schedule, { ...sync, onUnauthorized: toLogin });
 
   // Align the countdown with the server before the first paint of the cards (FR-2.4).
-  useMemo(() => {
-    if (typeof window !== 'undefined') clock.observe(schedule.server_time);
+  useLayoutEffect(() => {
+    clock.observe(schedule.server_time);
   }, [clock, schedule.server_time]);
 
   // Offers declined on this device leave at once, whatever an in-flight poll still says (FR-4.2).
@@ -61,6 +65,28 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
   const [accepting, setAccepting] = useState<string | null>(null);
   // A ref, not state, so a fast double tap cannot start two accepts before React re-renders.
   const acceptLock = useRef(false);
+  // The offline read: the last packet this device holds for a tapped job, shown in place.
+  const me = useMaybeMe();
+  const storage = useMemo(() => createLocalStorage(), []);
+  const [openJob, setOpenJob] = useState<WorkOrderDetail | null>(null);
+  // The card to refocus when the in-place read closes (WCAG 2.4.3).
+  const returnFocusTo = useRef<string | null>(null);
+  const openOffline = useCallback(
+    (woId: string) => {
+      returnFocusTo.current = woId;
+      if (!me) return setToast(NOT_SAVED_TOAST);
+      void readCachedDetail(storage, me.user_id, woId).then((d) =>
+        d ? setOpenJob(d) : setToast(NOT_SAVED_TOAST),
+      );
+    },
+    [me, storage],
+  );
+  useEffect(() => {
+    if (openJob || !returnFocusTo.current) return;
+    const id = returnFocusTo.current;
+    returnFocusTo.current = null;
+    document.querySelector<HTMLElement>(`a[href="/jobs/${id}"]`)?.focus();
+  }, [openJob]);
   const [declineFor, setDeclineFor] = useState<string | null>(null);
   const [declining, setDeclining] = useState(false);
 
@@ -109,96 +135,112 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
   const readOnly = !online || accepting !== null;
   const soonestId = offers[0]?.wo_id;
 
-  return (
-    <div className="flex flex-col gap-6 p-4">
-      {inbox.status === 'error' ? (
-        <ErrorState
-          data-testid="inbox-error"
-          message={LOAD_ERROR}
-          retrying={inbox.refreshing}
-          onRetry={() => void inbox.controller.retry()}
+  if (openJob)
+    return (
+      <>
+        <JobView
+          detail={openJob}
+          stale={online ? 'error' : 'offline'}
+          onBack={() => setOpenJob(null)}
+          onRetry={() => router.push(`/jobs/${openJob.wo_id}`)}
+          api={sync}
         />
-      ) : null}
+        <Toast message={toast} onHide={() => setToast(null)} />
+      </>
+    );
 
-      <Group title="Offers" count={offers.length} headingId="offers-heading">
-        {offers.length === 0 ? (
-          <li>
-            <EmptyState data-testid="empty-offers" message={EMPTY_OFFERS} />
-          </li>
-        ) : (
-          offers.map((o, i) => (
-            <li key={o.wo_id}>
-              <OfferCard
-                offer={o}
-                variant="offer"
-                href={`/jobs/${o.wo_id}`}
-                linkAs={Link}
-                dimmed={!online}
-                sla={
-                  <OfferSla
-                    deadline={o.sla_deadline}
-                    announce={o.wo_id === soonestId}
-                    data-testid={`offer-${o.wo_id}-sla`}
-                  />
-                }
-                actions={
-                  <AcceptDeclineActions
-                    woId={o.wo_id}
-                    assetName={o.asset.name}
-                    primary={i === 0}
-                    accepting={accepting === o.wo_id}
-                    disabled={readOnly}
-                    onAccept={(id) => void onAccept(id)}
-                    onDecline={setDeclineFor}
-                  />
-                }
-              />
-            </li>
-          ))
-        )}
-      </Group>
+  return (
+    <OfflineOpenContext.Provider value={openOffline}>
+      <div className="flex flex-col gap-6 p-4">
+        {inbox.status === 'error' ? (
+          <ErrorState
+            data-testid="inbox-error"
+            message={LOAD_ERROR}
+            retrying={inbox.refreshing}
+            onRetry={() => void inbox.controller.retry()}
+          />
+        ) : null}
 
-      {active.length > 0 ? (
-        <Group title="Active" count={active.length} headingId="active-heading">
-          {active.map((o) => (
-            <li key={o.wo_id}>
-              <OfferCard
-                offer={o}
-                variant="active"
-                href={`/jobs/${o.wo_id}`}
-                linkAs={Link}
-                dimmed={!online}
-              />
+        <Group title="Offers" count={offers.length} headingId="offers-heading">
+          {offers.length === 0 ? (
+            <li>
+              <EmptyState data-testid="empty-offers" message={EMPTY_OFFERS} />
             </li>
-          ))}
+          ) : (
+            offers.map((o, i) => (
+              <li key={o.wo_id}>
+                <OfferCard
+                  offer={o}
+                  variant="offer"
+                  href={`/jobs/${o.wo_id}`}
+                  linkAs={JobLink}
+                  dimmed={!online}
+                  sla={
+                    <OfferSla
+                      deadline={o.sla_deadline}
+                      announce={o.wo_id === soonestId}
+                      data-testid={`offer-${o.wo_id}-sla`}
+                    />
+                  }
+                  actions={
+                    <AcceptDeclineActions
+                      woId={o.wo_id}
+                      assetName={o.asset.name}
+                      primary={i === 0}
+                      accepting={accepting === o.wo_id}
+                      disabled={readOnly}
+                      onAccept={(id) => void onAccept(id)}
+                      onDecline={setDeclineFor}
+                    />
+                  }
+                />
+              </li>
+            ))
+          )}
         </Group>
-      ) : null}
 
-      {voice.length > 0 ? (
-        <Group title="Voice bookings" count={voice.length} headingId="voice-heading">
-          {(voice as OfferSummary[]).map((o) => (
-            <li key={o.wo_id}>
-              <OfferCard
-                offer={o}
-                variant="active"
-                href={`/jobs/${o.wo_id}`}
-                linkAs={Link}
-                dimmed={!online}
-              />
-            </li>
-          ))}
-        </Group>
-      ) : null}
+        {active.length > 0 ? (
+          <Group title="Active" count={active.length} headingId="active-heading">
+            {active.map((o) => (
+              <li key={o.wo_id}>
+                <OfferCard
+                  offer={o}
+                  variant="active"
+                  href={`/jobs/${o.wo_id}`}
+                  linkAs={JobLink}
+                  dimmed={!online}
+                />
+              </li>
+            ))}
+          </Group>
+        ) : null}
 
-      <DeclineSheet
-        key={declineFor ?? 'closed'}
-        open={declineFor !== null}
-        busy={declining}
-        onDismiss={() => setDeclineFor(null)}
-        onDecline={(body) => void onDecline(body)}
-      />
-      <Toast message={toast} onHide={() => setToast(null)} />
-    </div>
+        {voice.length > 0 ? (
+          <Group title="Voice bookings" count={voice.length} headingId="voice-heading">
+            {(voice as OfferSummary[]).map((o) => (
+              <li key={o.wo_id}>
+                <OfferCard
+                  offer={o}
+                  variant="active"
+                  href={`/jobs/${o.wo_id}`}
+                  linkAs={JobLink}
+                  dimmed={!online}
+                />
+              </li>
+            ))}
+          </Group>
+        ) : null}
+
+        <DeclineSheet
+          key={declineFor ?? 'closed'}
+          open={declineFor !== null}
+          busy={declining}
+          onDismiss={() => setDeclineFor(null)}
+          onDecline={(body) => void onDecline(body)}
+        />
+        <Toast message={toast} onHide={() => setToast(null)} />
+      </div>
+    </OfflineOpenContext.Provider>
   );
 }
 

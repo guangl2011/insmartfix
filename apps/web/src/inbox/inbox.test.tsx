@@ -183,9 +183,9 @@ describe('T-INBOX-8: offline read-only cards (FR-2.7)', () => {
       p,
     );
     for (const a of screen.getAllByRole('article'))
-      expect(a).toHaveAttribute('aria-disabled', 'true');
+      expect(a).toHaveAttribute('data-dimmed', 'true');
     p.setOnline(true);
-    for (const a of screen.getAllByRole('article')) expect(a).not.toHaveAttribute('aria-disabled');
+    for (const a of screen.getAllByRole('article')) expect(a).not.toHaveAttribute('data-dimmed');
   });
 });
 

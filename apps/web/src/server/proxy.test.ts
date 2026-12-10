@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { createMockApi, WO } from '@insmartfix/contracts/mocks';
 import { setupServer } from 'msw/node';
-import { handleLogin, handleLogout, handleProxy, MAX_BODY_BYTES, readLimited } from './proxy';
+import {
+  handleLogin,
+  handleLogout,
+  handleProxy,
+  MAX_BODY_BYTES,
+  publicOrigin,
+  readLimited,
+} from './proxy';
 import type { Upstream } from './upstream';
 
 const ORIGIN = 'http://app.test';
@@ -319,5 +326,119 @@ describe('L1: junk session cookies are refused before the body is read', () => {
       expect(res.status).toBe(401);
     }
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('T-AUTH-17: the public origin behind the standalone image', () => {
+  // The Docker image binds HOSTNAME=0.0.0.0, so Next reports that as the request URL's host.
+  const standalone = (headers: Record<string, string>) =>
+    new Request('http://0.0.0.0:3000/api/auth/logout', { method: 'POST', headers });
+
+  it('uses the Host the browser sent, not the bind address, so real same-origin writes pass', () => {
+    const res = handleLogout(
+      standalone({
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+      }),
+    );
+    expect(res.status).toBe(204);
+  });
+
+  it('still refuses a cross-site Origin against the real Host', () => {
+    const res = handleLogout(
+      standalone({
+        host: 'localhost:3000',
+        origin: 'http://evil.test',
+        'sec-fetch-site': 'cross-site',
+      }),
+    );
+    expect(res.status).toBe(403);
+    expect(
+      handleLogout(standalone({ host: 'localhost:3000', origin: 'http://localhost:3001' })).status,
+    ).toBe(403);
+  });
+
+  it('APP_ORIGIN wins, and a malformed Host falls back to the request URL', () => {
+    const req = standalone({ host: 'localhost:3000' });
+    expect(publicOrigin(req, { APP_ORIGIN: 'https://app.example.com/' } as never)).toBe(
+      'https://app.example.com',
+    );
+    expect(publicOrigin(req, {} as never)).toBe('http://localhost:3000');
+    expect(publicOrigin(standalone({ host: 'evil.test/x y' }), {} as never)).toBe(
+      'http://0.0.0.0:3000',
+    );
+  });
+
+  describe.each([
+    ['Origin: null', { host: 'localhost:3000', origin: 'null', 'sec-fetch-site': 'same-origin' }],
+    [
+      'uppercase Host (fails closed; browsers send it lowercase)',
+      { host: 'LOCALHOST:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' },
+    ],
+    [
+      'IPv6 Host (fails closed)',
+      { host: '[::1]:3000', origin: 'http://[::1]:3000', 'sec-fetch-site': 'same-origin' },
+    ],
+    [
+      'Sec-Fetch-Site: none with a matching Origin',
+      { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'none' },
+    ],
+    [
+      'Sec-Fetch-Site: same-site with a matching Origin',
+      { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-site' },
+    ],
+    [
+      'Host with userinfo',
+      {
+        host: 'evil.test@localhost:3000',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+      },
+    ],
+    [
+      'Host with a backslash',
+      {
+        host: 'localhost:3000\\.evil.test',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+      },
+    ],
+    [
+      'Host with a path',
+      {
+        host: 'localhost:3000/x',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+      },
+    ],
+  ])('refused (403): %s', (_name, headers) => {
+    it('logout', () => {
+      expect(handleLogout(standalone(headers)).status).toBe(403);
+    });
+  });
+
+  it('handleLogin passes the same check with the standalone URL (the compose sign-in path)', async () => {
+    const login = (headers: Record<string, string>) =>
+      new Request('http://0.0.0.0:3000/api/auth/login', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ email: 'marco@test.insmart.ai', password: 'pw' }),
+      });
+    const ok = await handleLogin(
+      login({
+        host: 'localhost:3000',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+      }),
+      deps,
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('set-cookie')).toMatch(/^__Host-ifx_session=/);
+    const cross = await handleLogin(
+      login({ host: 'localhost:3000', origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' }),
+      deps,
+    );
+    expect(cross.status).toBe(403);
   });
 });

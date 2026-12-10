@@ -85,6 +85,13 @@ describe('T-NAV-1: bottom nav (FR-9.1)', () => {
     expect(screen.getByRole('link', { name: 'Account' })).not.toHaveClass('underline');
   });
 
+  it('steps aside on the job detail so the sticky action bar owns the bottom edge (FR-3.7)', () => {
+    pathname = '/jobs/abc';
+    const { container } = renderNav();
+    expect(container.querySelector('nav')).toBeNull();
+    expect(screen.queryByTestId('nav-voice')).not.toBeInTheDocument();
+  });
+
   it('keeps Inbox current on a job detail and Account current on /account', () => {
     expect(isActive('/inbox', '/jobs/abc')).toBe(true);
     expect(isActive('/account', '/jobs/abc')).toBe(false);
