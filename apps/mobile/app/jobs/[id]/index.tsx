@@ -7,6 +7,13 @@ import { useSession } from '@/src/auth';
 import { useServices } from '@/src/data';
 import { ActionBar } from '@/src/detail/ActionBar';
 import { createDetailActions } from '@/src/detail/actions';
+import {
+  createLifecycleActions,
+  type LifecycleEvent,
+  type LifecycleStage,
+} from '@/src/detail/lifecycle';
+import { LifecycleTracker } from '@/src/detail/LifecycleTracker';
+import { UndoBar } from '@/src/detail/UndoBar';
 import { DecisionSummary } from '@/src/detail/DecisionSummary';
 import { NoHistoryPanel, PacketSections } from '@/src/detail/PacketSections';
 import { primaryAction } from '@/src/detail/primaryAction';
@@ -20,6 +27,7 @@ import {
   Button,
   EmptyState,
   ErrorState,
+  Sheet,
   Skeleton,
   StatusChip,
   Toast,
@@ -32,6 +40,13 @@ export const DETAIL_COPY = {
   gone: 'This job is no longer available.',
   actionFailed: "Couldn't reach the server. Please try again.",
   offlineAction: "You're offline. Reconnect to respond to this offer.",
+  offlineLifecycle: "You're offline. Reconnect to update this job.",
+  conflict: 'This job changed elsewhere. Showing the latest.',
+  logged: {
+    EN_ROUTE: 'Marked en route',
+    ARRIVED: 'Marked arrived',
+  } as Record<LifecycleStage, string>,
+  confirmBody: 'This is logged.',
 } as const;
 
 function goToInbox() {
@@ -47,6 +62,12 @@ export default function JobScreen() {
   const { clock, connectivity } = useServices();
   const { view, retry, retrying, setDetail } = useWorkOrder(id);
   const actions = useMemo(() => createDetailActions(api), [api]);
+  const lifecycle = useMemo(() => createLifecycleActions(api), [api]);
+  const [confirmStage, setConfirmStage] = useState<LifecycleStage | null>(null);
+  const [advancing, setAdvancing] = useState(false);
+  const [undo, setUndo] = useState<{ eventId: string; message: string } | null>(null);
+  const [undoing, setUndoing] = useState(false);
+  const expireUndo = useCallback(() => setUndo(null), []);
   const [accepting, setAccepting] = useState(false);
   const [declineOpen, setDeclineOpen] = useState(false);
   const [declining, setDeclining] = useState(false);
@@ -82,6 +103,56 @@ export default function JobScreen() {
       setToast(OFFER_UNAVAILABLE_TOAST);
       void retry();
     } else setToast(DETAIL_COPY.actionFailed);
+  };
+
+  const stageFor = (kind: string): LifecycleStage | null =>
+    kind === 'en_route' ? 'EN_ROUTE' : kind === 'arrived' ? 'ARRIVED' : null;
+
+  /** Applies the server's answer (stage + history); never a local guess. */
+  const applyTransition = (stage: LifecycleStage | null, history: LifecycleEvent[]) => {
+    if (!detail) return;
+    setDetail({
+      ...detail,
+      lifecycle_stage: stage,
+      lifecycle_history: history,
+    });
+  };
+
+  const advance = async () => {
+    const target = confirmStage;
+    if (!detail || !target || advancing) return;
+    if (!connectivity.isOnline()) {
+      setConfirmStage(null);
+      return setToast(DETAIL_COPY.offlineLifecycle);
+    }
+    setAdvancing(true);
+    const out = await lifecycle.advance(detail.wo_id, target);
+    setAdvancing(false);
+    setConfirmStage(null);
+    if (out.kind === 'ok') {
+      applyTransition(out.stage, out.history);
+      setUndo({ eventId: out.eventId, message: DETAIL_COPY.logged[target] });
+      void retry(); // the server decides dispatch_state; refetch it (the stage is already shown)
+    } else if (out.kind === 'conflict') {
+      setToast(DETAIL_COPY.conflict);
+      void retry();
+    } else setToast(DETAIL_COPY.actionFailed);
+  };
+
+  const undoLast = async () => {
+    if (!detail || !undo || undoing) return;
+    setUndoing(true);
+    const out = await lifecycle.undo(detail.wo_id, undo.eventId);
+    setUndoing(false);
+    if (out.kind === 'ok') {
+      setUndo(null);
+      applyTransition(out.stage, out.history);
+      void retry();
+    } else if (out.kind === 'conflict') {
+      setUndo(null);
+      setToast(DETAIL_COPY.conflict);
+      void retry();
+    } else setToast(DETAIL_COPY.actionFailed); // keep the bar: retry until the 10 s window ends
   };
 
   const decline = async (body: { reason?: DeclineReason; note?: string }) => {
@@ -163,6 +234,14 @@ export default function JobScreen() {
                 label={dispatchLabel(detail.dispatch_state, detail.lifecycle_stage)}
                 testID="detail-state"
               />
+              {detail.dispatch_state === 'ACCEPTED' ||
+              detail.dispatch_state === 'IN_PROGRESS' ||
+              detail.dispatch_state === 'COMPLETED' ? (
+                <LifecycleTracker
+                  stage={detail.lifecycle_stage}
+                  completed={detail.dispatch_state === 'COMPLETED'}
+                />
+              ) : null}
               <AppText tone="secondary">
                 {matchLabel(detail.match_score)} · {detail.match_reason}
               </AppText>
@@ -179,12 +258,26 @@ export default function JobScreen() {
             )}
           </ScrollView>
 
+          {undo ? (
+            <UndoBar
+              message={undo.message}
+              busy={undoing}
+              onUndo={() => void undoLast()}
+              onExpire={expireUndo}
+            />
+          ) : null}
           {action ? (
             <ActionBar
               action={action}
               busy={accepting}
               disabled={offline || declining}
-              onPrimary={action.kind === 'accept' ? () => void accept() : undefined}
+              onPrimary={
+                action.kind === 'accept'
+                  ? () => void accept()
+                  : stageFor(action.kind)
+                    ? () => setConfirmStage(stageFor(action.kind))
+                    : undefined
+              }
               onDecline={isOffer ? () => setDeclineOpen(true) : undefined}
             />
           ) : (
@@ -199,6 +292,29 @@ export default function JobScreen() {
         onDismiss={() => setDeclineOpen(false)}
         onDecline={(body) => void decline(body)}
       />
+      <Sheet
+        visible={confirmStage !== null}
+        title={confirmStage === 'ARRIVED' ? 'Mark arrived?' : 'Mark en route?'}
+        onDismiss={() => !advancing && setConfirmStage(null)}
+        testID="lifecycle-confirm"
+      >
+        <AppText>{DETAIL_COPY.confirmBody}</AppText>
+        <View style={styles.confirmActions}>
+          <Button
+            label="Cancel"
+            variant="quiet"
+            testID="lifecycle-cancel"
+            disabled={advancing}
+            onPress={() => setConfirmStage(null)}
+          />
+          <Button
+            label={confirmStage === 'ARRIVED' ? 'Mark arrived' : 'Mark en route'}
+            testID="lifecycle-confirm-button"
+            busy={advancing}
+            onPress={() => void advance()}
+          />
+        </View>
+      </Sheet>
       <Toast message={toast} onHide={hideToast} testID="detail-toast" />
     </View>
   );
@@ -209,5 +325,6 @@ const styles = StyleSheet.create({
   content: { padding: 16, gap: 16 },
   card: { borderWidth: 1, borderRadius: 6, padding: 16, gap: 10 },
   top: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  confirmActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 12 },
   back: { minHeight: MIN_TARGET, minWidth: MIN_TARGET, justifyContent: 'center' },
 });
