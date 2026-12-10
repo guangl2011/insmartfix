@@ -3,6 +3,7 @@ import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSession } from '@/src/auth';
 import { countUnsentDrafts, signOut } from '@/src/account/signOut';
 import { getDraftStore } from '@/src/completion/useCompletionDraft';
+import { useQueue } from '@/src/queue/QueueProvider';
 import { useServices } from '@/src/data';
 import { TopBar } from '@/src/shell';
 import { AppText, Button, Sheet, StatusChip, Toast } from '@/src/ui';
@@ -26,6 +27,7 @@ export default function AccountScreen() {
   const theme = useTheme();
   const { user, api, clearLocalSession, setSignedOutNotice } = useSession();
   const services = useServices();
+  const queue = useQueue();
   const { storage, config } = services;
   const [confirming, setConfirming] = useState(false);
   // null = still counting; 'unknown' = the count failed (never treated as zero).
@@ -59,7 +61,14 @@ export default function AccountScreen() {
       userId: user.user_id,
       clearLocalSession,
       // Drop pending autosaves of the live draft store so none is written back after the wipe.
-      wipeLive: () => getDraftStore(services).clearAllForUser(user.user_id),
+      // Stop flushing before the logout POST, then forget the live queue and autosaves.
+      pauseSync: () => queue?.pause(),
+      wipeLive: async () => {
+        await Promise.allSettled([
+          getDraftStore(services).clearAllForUser(user.user_id),
+          queue?.queue.clearAll(),
+        ]);
+      },
     });
     setBusy(false);
     close();

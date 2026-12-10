@@ -1,5 +1,6 @@
-import { queueKey } from '@insmartfix/core';
+import { createOfflineQueue, queueKey } from '@insmartfix/core';
 import { createDraftStore } from '@insmartfix/core';
+import { WO } from '@insmartfix/contracts/mocks';
 import * as SecureStore from 'expo-secure-store';
 import { Linking } from 'react-native';
 import { createMemoryStorage } from '@insmartfix/core/testing';
@@ -257,5 +258,40 @@ describe('account (M5-T10)', () => {
     });
     await screen.findByTestId('signout-sheet');
     expect(ergonomicsViolations(screen.container)).toEqual([]);
+  });
+
+  it('T-AUTH-13 sign-out pauses and wipes the live offline queue: nothing is sent afterwards', async () => {
+    const t = createTestServices();
+    const u = seedSession(t.mock);
+    t.connectivity.set(false);
+    // A completion queued earlier (another process / earlier session) for this user.
+    const q = createOfflineQueue({
+      userId: u.user_id,
+      storage: t.storage,
+      transport: { uploadPhoto: jest.fn(), complete: jest.fn() } as never,
+      connectivity: t.connectivity.port,
+    });
+    await q.enqueueCompletion(
+      WO.arrived,
+      {
+        failure_code: 'COMP-CONTACTOR',
+        actual_fault_matched: true,
+        parts_used: [],
+        labor_hours: 1,
+        technician_id: 'x',
+      },
+      [],
+    );
+    expect(await t.storage.keys(queueKey(u.user_id))).not.toEqual([]);
+    await renderRouter(appRoutes(t.services), { initialUrl: '/account' });
+    await screen.findByTestId('account-screen');
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await fireEvent.press(await screen.findByTestId('signout-confirm'));
+    await screen.findByTestId('login-screen');
+    expect(await t.storage.keys(queueKey(u.user_id))).toEqual([]);
+    await act(async () => {
+      t.connectivity.set(true); // reconnect: the paused/cleared queue must not send
+    });
+    expect(t.mock.db.workorders.find((w) => w.wo_id === WO.arrived)!.completion).toBeNull();
   });
 });
