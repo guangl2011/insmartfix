@@ -1,11 +1,15 @@
 import { queueKey } from '@insmartfix/core';
 import { createDraftStore } from '@insmartfix/core';
 import * as SecureStore from 'expo-secure-store';
+import { Linking } from 'react-native';
+import { createMemoryStorage } from '@insmartfix/core/testing';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { wipeUserData } from '../../src/account/signOut';
 import { ACCOUNT_COPY } from '../../app/(tabs)/account';
 import { SESSION_KEY } from '../../src/auth';
 import { ergonomicsViolations } from '../helpers/ergo';
 import { appRoutes } from '../helpers/router';
+import { LOGIN_COPY } from '../../app/login';
 import { createTestServices } from '../helpers/services';
 import { keychain, seedSession } from '../helpers/session';
 
@@ -36,7 +40,9 @@ describe('account (M5-T10)', () => {
     await screen.findByTestId('account-screen');
     expect(screen.getByTestId('account-name')).toHaveTextContent(u.name);
     expect(screen.getByText(u.company!)).toBeOnTheScreen();
-    expect(screen.getByTestId('account-badge')).toHaveAccessibleName(/^Status: Contractor /);
+    expect(screen.getByTestId('account-badge')).toHaveAccessibleName(
+      `Contractor ID ${u.contractor_id}`,
+    );
     expect(screen.getByTestId('account-support')).toBeOnTheScreen();
   });
 
@@ -92,6 +98,116 @@ describe('account (M5-T10)', () => {
     expect(u.token_version).toBe(before + 1);
     expect(await t.storage.keys(queueKey(u.user_id))).toEqual([]);
     expect(keychain.get('ifx.session.pending-clear')).toBe('1');
+  });
+
+  it('T-ACCT-1 the full contractor id is shown', async () => {
+    const { u } = await openAccount();
+    expect(screen.getByText(`Contractor ID ${u.contractor_id}`)).toBeOnTheScreen();
+  });
+
+  it('T-ACCT-1 sign out is blocked until the unsent-draft count settles, then warns', async () => {
+    const storage = createMemoryStorage();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const keys = storage.keys.bind(storage);
+    storage.keys = async (prefix) => {
+      await gate;
+      return keys(prefix);
+    };
+    const t = createTestServices({ storage });
+    const u = seedSession(t.mock);
+    await seedDevice(t, u.user_id).catch(() => {});
+    await renderRouter(appRoutes(t.services), { initialUrl: '/account' });
+    await screen.findByTestId('account-screen');
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    const confirm = await screen.findByTestId('signout-confirm');
+    expect(confirm).toBeDisabled();
+    await fireEvent.press(confirm); // a quick tap does nothing
+    expect(keychain.has(SESSION_KEY)).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(screen.getByTestId('signout-confirm')).toBeEnabled());
+  });
+
+  it('T-ACCT-1 a failed draft count warns instead of reading as zero', async () => {
+    const storage = createMemoryStorage();
+    storage.keys = async () => {
+      throw new Error('storage');
+    };
+    const t = createTestServices({ storage });
+    seedSession(t.mock);
+    await renderRouter(appRoutes(t.services), { initialUrl: '/account' });
+    await screen.findByTestId('account-screen');
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    expect(await screen.findByTestId('signout-unsent-unknown')).toHaveTextContent(
+      ACCOUNT_COPY.unsentUnknown,
+    );
+    expect(screen.getByTestId('signout-confirm')).toBeEnabled();
+  });
+
+  it('T-ACCT-1 the count is reset when the sheet closes', async () => {
+    const { t, u } = await openAccount();
+    await seedDevice(t, u.user_id);
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await screen.findByTestId('signout-unsent');
+    await fireEvent.press(screen.getByTestId('signout-cancel'));
+    await waitFor(() => expect(screen.queryByTestId('signout-sheet')).toBeNull());
+    await createDraftStore(t.storage).clearAllForUser(u.user_id);
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    expect(screen.queryByTestId('signout-unsent')).toBeNull(); // the old count is not carried over
+    await waitFor(() => expect(screen.getByTestId('signout-confirm')).toBeEnabled());
+    expect(screen.queryByTestId('signout-unsent')).toBeNull();
+  });
+
+  it('T-AUTH-13 the queue wipe never touches another user whose id shares a prefix (u1 vs u10)', async () => {
+    const storage = createMemoryStorage();
+    await storage.set(queueKey('u1'), 'a');
+    await storage.set(`${queueKey('u1')}:corrupt:1`, 'b');
+    await storage.set(queueKey('u10'), 'keep');
+    await storage.set(`${queueKey('u10')}:corrupt:1`, 'keep');
+    await wipeUserData(storage, 'u1');
+    expect(await storage.get(queueKey('u1'))).toBeNull();
+    expect(await storage.get(`${queueKey('u1')}:corrupt:1`)).toBeNull();
+    expect(await storage.get(queueKey('u10'))).toBe('keep');
+    expect(await storage.get(`${queueKey('u10')}:corrupt:1`)).toBe('keep');
+  });
+
+  it('T-AUTH-13 a partial sign-out (server unreachable) shows its notice on /login after the redirect', async () => {
+    const { t } = await openAccount();
+    t.mock.scenarios.networkErrorNext(1, { path: '/auth/logout' });
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await fireEvent.press(await screen.findByTestId('signout-confirm'));
+    await screen.findByTestId('login-screen');
+    expect(await screen.findByText(LOGIN_COPY.notRevoked)).toBeOnTheScreen();
+  });
+
+  it('T-AUTH-13 a failed keychain clear shows the device notice on /login', async () => {
+    await openAccount();
+    (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(new Error('keychain'));
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await fireEvent.press(await screen.findByTestId('signout-confirm'));
+    expect(await screen.findByTestId('login-notice')).toHaveTextContent(LOGIN_COPY.notCleared);
+  });
+
+  it('T-AUTH-13 a 401 on logout counts as revoked (no notice)', async () => {
+    const { t } = await openAccount();
+    t.mock.scenarios.failNext(503, 0); // no-op: keep the scenario API exercised
+    jest.spyOn(t.services, 'fetch');
+    const orig = t.services.fetch;
+    t.services.fetch = async (req) =>
+      new URL(req.url).pathname.endsWith('/auth/logout')
+        ? new Response('{}', { status: 401, headers: { 'content-type': 'application/json' } })
+        : orig(req);
+    await fireEvent.press(screen.getByTestId('account-sign-out'));
+    await fireEvent.press(await screen.findByTestId('signout-confirm'));
+    await screen.findByTestId('login-screen');
+    expect(screen.queryByText(LOGIN_COPY.notRevoked)).toBeNull();
+  });
+
+  it('a Support link that cannot open shows a neutral toast', async () => {
+    await openAccount();
+    jest.spyOn(Linking, 'openURL').mockRejectedValueOnce(new Error('no handler'));
+    await fireEvent.press(screen.getByTestId('account-support'));
+    expect(await screen.findByText(ACCOUNT_COPY.supportFailed)).toBeOnTheScreen();
   });
 
   it('T-ERGO-1 account and the sign-out sheet meet 44 pt / 16 pt', async () => {

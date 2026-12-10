@@ -26,6 +26,9 @@ import {
 
 export type SessionStatus = 'loading' | 'signedOut' | 'signedIn';
 
+/** A one-shot message for the login screen after a partial sign-out (read once, then cleared). */
+export type SignedOutNotice = 'notRevoked' | 'notCleared';
+
 export type ClearResult = { ok: true } | { ok: false; error: unknown };
 
 export type SignInResult =
@@ -43,6 +46,9 @@ export interface Session {
    * The full sign-out (POST /auth/logout + drafts and queue wipe) is `signOut` in M5-T10.
    */
   clearLocalSession(): Promise<ClearResult>;
+  /** Set by sign-out when it only partly succeeded; shown on /login, cleared on dismiss or sign-in. */
+  signedOutNotice: SignedOutNotice | null;
+  setSignedOutNotice(n: SignedOutNotice | null): void;
 }
 
 /** Token + 401 hook shared with the API client outside React's render data. */
@@ -73,6 +79,7 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
   const store = useMemo(() => tokenStore ?? createSecureTokenStore(), [tokenStore]);
   const [session, setSession] = useState<StoredSession | null>(null);
   const [status, setStatus] = useState<SessionStatus>('loading');
+  const [signedOutNotice, setSignedOutNotice] = useState<SignedOutNotice | null>(null);
   // The in-memory copy of the token used by the client (never persisted anywhere else), and the
   // hook the client calls on a 401. Plain mutable state shared with the client, not render data.
   const [box] = useState(createTokenBox);
@@ -162,6 +169,7 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
           return { ok: false, reason: 'server' };
         }
         generation.current += 1;
+        setSignedOutNotice(null);
         box.set(s.access_token);
         setSession(s);
         setStatus('signedIn');
@@ -177,8 +185,16 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
   );
 
   const value = useMemo<Session>(
-    () => ({ status, user: session?.user ?? null, api, signIn, clearLocalSession }),
-    [status, session, api, signIn, clearLocalSession],
+    () => ({
+      status,
+      user: session?.user ?? null,
+      api,
+      signIn,
+      clearLocalSession,
+      signedOutNotice,
+      setSignedOutNotice,
+    }),
+    [status, session, api, signIn, clearLocalSession, signedOutNotice],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

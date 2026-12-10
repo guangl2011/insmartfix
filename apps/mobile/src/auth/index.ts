@@ -4,6 +4,7 @@ export {
   type ClearResult,
   type Session,
   type SessionStatus,
+  type SignedOutNotice,
   type SignInResult,
 } from './session';
 export {

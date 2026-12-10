@@ -15,6 +15,13 @@ export interface SignOutDeps {
   storage: StoragePort;
   userId: string;
   clearLocalSession: () => Promise<ClearResult>;
+  /**
+   * Called before the logout POST: pause queue flushing so nothing is sent mid sign-out. Wire to
+   * the live OfflineQueue when it exists (M5-T8/T9).
+   */
+  pauseSync?: () => void;
+  /** Wipes LIVE queue / draft-store instances (`queue.clearAll()`, `drafts.clearAllForUser()`). */
+  wipeLive?: () => Promise<void>;
 }
 
 export interface SignOutResult {
@@ -42,19 +49,25 @@ export async function wipeUserData(storage: StoragePort, userId: string): Promis
     await store.dispose();
   }
   // The queue key and any `:corrupt:` copies beside it.
+  // Exact key plus `:`-suffixed copies. A bare prefix would also match another user's key
+  // (`queue:u1` vs `queue:u10`).
   const base = queueKey(userId);
-  for (const k of await storage.keys(base)) await storage.delete(k);
+  await storage.delete(base);
+  for (const k of await storage.keys(`${base}:`)) await storage.delete(k);
 }
 
 export async function signOut(deps: SignOutDeps): Promise<SignOutResult> {
   let revoked = false;
+  deps.pauseSync?.();
   try {
     const res = await deps.api.POST('/v1/auth/logout');
-    revoked = res.response.ok;
+    // A 401 means the token is already invalid, which is what logout wanted.
+    revoked = res.response.ok || res.response.status === 401;
   } catch {
     revoked = false;
   }
   const cleared = await deps.clearLocalSession();
+  await deps.wipeLive?.().catch(() => {});
   await wipeUserData(deps.storage, deps.userId).catch(() => {});
   return { revoked, cleared: cleared.ok };
 }

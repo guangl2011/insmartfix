@@ -18,6 +18,16 @@ export interface MobileConfig {
 /** Placeholder until the product confirms the support destination (set EXPO_PUBLIC_SUPPORT_URL). */
 export const DEFAULT_SUPPORT_URL = 'https://insmart.ai/support';
 
+/** Only an `https:` URL is accepted (never a `javascript:`/`intent:`/custom scheme); else the default. */
+function httpsUrlOr(raw: string | undefined, fallback: string): string {
+  try {
+    const u = new URL(raw?.trim() ?? '');
+    return u.protocol === 'https:' ? u.toString() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 // Expo only inlines `process.env.EXPO_PUBLIC_*` when accessed by full name, so read them explicitly.
 const bundledEnv = {
   EXPO_PUBLIC_DATA_SOURCE: process.env.EXPO_PUBLIC_DATA_SOURCE,
@@ -35,6 +45,6 @@ export function getMobileConfig(
   const apiBaseUrl = (env.EXPO_PUBLIC_API_BASE_URL ?? 'http://localhost:8000').replace(/\/+$/, '');
   const sentryDsn = env.EXPO_PUBLIC_SENTRY_DSN?.trim() || null;
   const mockScenarios = env.EXPO_PUBLIC_MOCK_SCENARIOS?.trim() ?? '';
-  const supportUrl = env.EXPO_PUBLIC_SUPPORT_URL?.trim() || DEFAULT_SUPPORT_URL;
+  const supportUrl = httpsUrlOr(env.EXPO_PUBLIC_SUPPORT_URL, DEFAULT_SUPPORT_URL);
   return { dataSource, apiBaseUrl, sentryDsn, mockScenarios, supportUrl };
 }

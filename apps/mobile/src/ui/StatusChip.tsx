@@ -10,17 +10,24 @@ export type ChipTone = 'neutral' | 'brand';
 export interface StatusChipProps {
   label: string;
   tone?: ChipTone;
+  /** Overrides the default "Status: {label}" announcement (e.g. an ID badge). */
+  accessibilityLabel?: string;
   testID?: string;
 }
 
-export function StatusChip({ label, tone = 'neutral', testID }: StatusChipProps) {
+export function StatusChip({
+  label,
+  tone = 'neutral',
+  accessibilityLabel,
+  testID,
+}: StatusChipProps) {
   const theme = useTheme();
   const c = theme.colors;
   return (
     <View
       testID={testID}
       accessible
-      accessibilityLabel={`Status: ${label}`}
+      accessibilityLabel={accessibilityLabel ?? `Status: ${label}`}
       style={[
         styles.chip,
         {

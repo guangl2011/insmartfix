@@ -76,4 +76,11 @@ describe('app.json platform floor (NFR-8)', () => {
   it('follows the system light/dark setting (NFR-9)', () => {
     expect(app.expo.userInterfaceStyle).toBe('automatic');
   });
+
+  it('accepts only an https support URL', () => {
+    const f = (v: string) => getMobileConfig({ EXPO_PUBLIC_SUPPORT_URL: v }).supportUrl;
+    expect(f('https://help.example.com/x')).toBe('https://help.example.com/x');
+    for (const bad of ['javascript:alert(1)', 'http://x.test', 'intent://x#Intent;end', 'nope', ''])
+      expect(f(bad)).toBe('https://insmart.ai/support');
+  });
 });

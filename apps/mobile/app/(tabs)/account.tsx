@@ -15,40 +15,48 @@ export const ACCOUNT_COPY = {
     n === 1
       ? 'You have 1 unsent job report on this device. Signing out will delete it.'
       : `You have ${n} unsent job reports on this device. Signing out will delete them.`,
-  notRevoked: "Signed out here. We couldn't reach the server to end the session everywhere.",
-  notCleared: "Signed out, but we couldn't fully clear this device. We'll retry next launch.",
+  unsentUnknown: "We couldn't check for unsent job reports. Signing out may delete them.",
+  supportFailed: "Couldn't open the support page.",
+  fallbackName: 'Signed in',
 } as const;
 
 /** Account (design §6.7, FR-8.1): who is signed in, support, Sign out. Identity is cached, so it works offline. */
 export default function AccountScreen() {
   const theme = useTheme();
-  const { user, api, clearLocalSession } = useSession();
+  const { user, api, clearLocalSession, setSignedOutNotice } = useSession();
   const { storage, config } = useServices();
   const [confirming, setConfirming] = useState(false);
-  const [unsent, setUnsent] = useState(0);
+  // null = still counting; 'unknown' = the count failed (never treated as zero).
+  const [unsent, setUnsent] = useState<number | 'unknown' | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     if (!confirming || !user) return;
     let live = true;
-    void countUnsentDrafts(storage, user.user_id)
-      .catch(() => 0)
-      .then((n) => live && setUnsent(n));
+    void countUnsentDrafts(storage, user.user_id).then(
+      (n) => live && setUnsent(n),
+      () => live && setUnsent('unknown'),
+    );
     return () => {
       live = false;
     };
   }, [confirming, storage, user]);
 
+  const close = () => {
+    setConfirming(false);
+    setUnsent(null);
+  };
+
   const confirm = async () => {
-    if (!user) return;
+    if (!user || unsent === null) return;
     setBusy(true);
     const r = await signOut({ api, storage, userId: user.user_id, clearLocalSession });
     setBusy(false);
-    setConfirming(false);
-    // The route guard returns to /login once signed out; surface anything partial before that.
-    if (!r.cleared) setToast(ACCOUNT_COPY.notCleared);
-    else if (!r.revoked) setToast(ACCOUNT_COPY.notRevoked);
+    close();
+    // The route guard returns to /login; the notice is shown there (it outlives this screen).
+    if (!r.cleared) setSignedOutNotice('notCleared');
+    else if (!r.revoked) setSignedOutNotice('notRevoked');
   };
 
   return (
@@ -62,12 +70,13 @@ export default function AccountScreen() {
           ]}
         >
           <AppText variant="title" testID="account-name">
-            {user?.name ?? ''}
+            {user?.name || ACCOUNT_COPY.fallbackName}
           </AppText>
           {user?.company ? <AppText tone="secondary">{user.company}</AppText> : null}
           {user?.contractor_id ? (
             <StatusChip
-              label={`Contractor ${user.contractor_id.slice(0, 8)}`}
+              label={`Contractor ID ${user.contractor_id}`}
+              accessibilityLabel={`Contractor ID ${user.contractor_id}`}
               testID="account-badge"
             />
           ) : null}
@@ -76,7 +85,9 @@ export default function AccountScreen() {
           label="Support"
           testID="account-support"
           accessibilityHint="Opens the support page"
-          onPress={() => void Linking.openURL(config.supportUrl)}
+          onPress={() =>
+            Linking.openURL(config.supportUrl).catch(() => setToast(ACCOUNT_COPY.supportFailed))
+          }
         />
         <Button
           label={ACCOUNT_COPY.signOut}
@@ -87,11 +98,15 @@ export default function AccountScreen() {
       <Sheet
         visible={confirming}
         title={ACCOUNT_COPY.confirmTitle}
-        onDismiss={() => !busy && setConfirming(false)}
+        onDismiss={() => !busy && close()}
         testID="signout-sheet"
       >
         <AppText>{ACCOUNT_COPY.confirmBody}</AppText>
-        {unsent > 0 ? (
+        {unsent === 'unknown' ? (
+          <AppText variant="bodyStrong" testID="signout-unsent-unknown">
+            {ACCOUNT_COPY.unsentUnknown}
+          </AppText>
+        ) : typeof unsent === 'number' && unsent > 0 ? (
           <AppText variant="bodyStrong" testID="signout-unsent">
             {ACCOUNT_COPY.unsent(unsent)}
           </AppText>
@@ -102,11 +117,13 @@ export default function AccountScreen() {
             variant="quiet"
             testID="signout-cancel"
             disabled={busy}
-            onPress={() => setConfirming(false)}
+            onPress={close}
           />
           <Button
             label={ACCOUNT_COPY.signOut}
             testID="signout-confirm"
+            // Disabled until the unsent-draft count settles, so the warning can't be skipped.
+            disabled={unsent === null}
             busy={busy}
             onPress={() => void confirm()}
           />
