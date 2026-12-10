@@ -15,8 +15,10 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ id: '00000000-0000-4000-8000-000000000500' }),
 }));
 vi.mock('next/link', () => ({
-  default: ({ href, children }: { href: string; children: React.ReactNode }) => (
-    <a href={href}>{children}</a>
+  default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => (
+    <a href={href} {...p}>
+      {children}
+    </a>
   ),
 }));
 vi.mock('@/src/jobs', async (orig) => {
@@ -70,6 +72,7 @@ describe('/jobs/[id] page', () => {
     const { container } = render(<JobLoading />);
     expect(container.querySelectorAll('[data-testid="skeleton"]')).toHaveLength(3);
     expect(screen.getByRole('status')).toHaveTextContent('Loading this job');
+    expect(screen.getByTestId('detail-back')).toHaveAttribute('href', '/inbox');
     expect(container.querySelector('.animate-spin, [role="progressbar"]')).toBeNull();
   });
 

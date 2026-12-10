@@ -10,5 +10,5 @@ export {
   type ShellPorts,
 } from './ShellProvider';
 export { TopBar, type TopBarProps } from './TopBar';
-export { IdentityProvider, useMe } from './IdentityProvider';
+export { IdentityProvider, useMaybeMe, useMe } from './IdentityProvider';
 export { SessionError } from './SessionError';

@@ -5,7 +5,7 @@ import type { WorkOrderDetail } from '@insmartfix/contracts';
 import { axeViolations } from '../../test/axe';
 import { createLocalStorage } from '../adapters';
 import { IdentityProvider, ShellProvider, type ShellPorts } from '../shell';
-import { detailCachePrefix, readCachedDetail, writeCachedDetail } from './cache';
+import { detailCachePrefix, MAX_CACHED_JOBS, readCachedDetail, writeCachedDetail } from './cache';
 import { JobFallback } from './JobFallback';
 import { DETAIL_COPY, JobView } from './JobView';
 import { primaryAction } from './primaryAction';
@@ -103,7 +103,8 @@ function setup(
   detail: WorkOrderDetail,
   opts: {
     online?: boolean;
-    stale?: boolean;
+    stale?: false | 'error' | 'offline';
+    onBack?: () => void;
     accept?: () => Response | Promise<Response>;
     decline?: () => Response;
   } = {},
@@ -131,6 +132,7 @@ function setup(
         <JobView
           detail={detail}
           stale={opts.stale}
+          onBack={opts.onBack}
           api={{ origin: 'http://app.test', fetchImpl }}
         />
       </IdentityProvider>
@@ -322,12 +324,91 @@ describe('T-WO-6: offline and stale states (FR-3.8)', () => {
   });
 
   it('a stale copy shows the error with Retry above the packet', async () => {
-    const { user } = setup(full(), { stale: true });
+    const { user } = setup(full(), { stale: 'error' });
     expect(screen.getByTestId('detail-stale')).toHaveTextContent(DETAIL_COPY.refreshFailed);
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refresh).toHaveBeenCalled();
     expect(screen.getByTestId('decision-summary')).toBeInTheDocument();
     expect(await readCachedDetail(createLocalStorage(), 'u1', WO)).toBeNull();
+  });
+});
+
+describe('stale copies are read-only (ux gate P2)', () => {
+  it('Accept and Decline are disabled on a stale copy, and the offline copy has no Retry', () => {
+    const { view } = setup(full(), { stale: 'offline' });
+    expect(screen.getByTestId('detail-stale')).toHaveTextContent(DETAIL_COPY.offlineCopy);
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('action-primary')).toBeDisabled();
+    expect(screen.getByTestId('detail-decline')).toBeDisabled();
+    view.unmount();
+    setup(full(), { stale: 'error' });
+    expect(screen.getByTestId('action-primary')).toBeDisabled();
+    expect(screen.getByTestId('detail-decline')).toBeDisabled();
+  });
+
+  it('a fresh offer stays actionable', () => {
+    setup(full());
+    expect(screen.getByTestId('action-primary')).toBeEnabled();
+  });
+});
+
+describe('disabled lifecycle primaries explain themselves (ux gate P2)', () => {
+  it('shows a hint tied to the button with aria-describedby', () => {
+    setup(full({ dispatch_state: 'ACCEPTED' } as never));
+    const hint = screen.getByTestId('action-hint');
+    expect(hint).toHaveTextContent(DETAIL_COPY.lifecycleHint);
+    expect(screen.getByTestId('action-primary')).toHaveAttribute('aria-describedby', hint.id);
+  });
+
+  it('Accept has no hint', () => {
+    setup(full());
+    expect(screen.queryByTestId('action-hint')).not.toBeInTheDocument();
+    expect(screen.getByTestId('action-primary')).not.toHaveAttribute('aria-describedby');
+  });
+});
+
+describe('back link on every non-happy path (ux gate P2)', () => {
+  it('the title bar always has a way back, in the embedded read too', async () => {
+    const onBack = vi.fn();
+    setup(full(), { stale: 'offline', onBack });
+    await userEvent.click(screen.getByTestId('detail-back'));
+    expect(onBack).toHaveBeenCalled();
+  });
+});
+
+describe('detail cache hygiene (ux gate P3)', () => {
+  it('keeps at most 20 jobs per user, evicting the oldest, and never the one just written', async () => {
+    const storage = createLocalStorage();
+    for (let i = 0; i < MAX_CACHED_JOBS + 3; i++)
+      await writeCachedDetail(
+        storage,
+        'u1',
+        full({ wo_id: `00000000-0000-4000-8000-0000000009${String(i).padStart(2, '0')}` } as never),
+        1000 + i,
+      );
+    const keys = await storage.keys(detailCachePrefix('u1'));
+    expect(keys).toHaveLength(MAX_CACHED_JOBS);
+    const first = '00000000-0000-4000-8000-000000000900';
+    const last = `00000000-0000-4000-8000-0000000009${MAX_CACHED_JOBS + 2}`;
+    expect(await readCachedDetail(storage, 'u1', first)).toBeNull();
+    expect(await readCachedDetail(storage, 'u1', last)).not.toBeNull();
+    // another user's entries are untouched
+    await writeCachedDetail(storage, 'u2', full(), 1);
+    expect(await storage.keys(detailCachePrefix('u1'))).toHaveLength(MAX_CACHED_JOBS);
+  });
+
+  it('ignores cached JSON that is not a work-order detail', async () => {
+    const storage = createLocalStorage();
+    const key = `${detailCachePrefix('u1')}${WO}`;
+    for (const bad of [
+      'not json',
+      '{}',
+      '{"detail":{"wo_id":1}}',
+      JSON.stringify({ detail: { wo_id: 'other' } }),
+    ]) {
+      await storage.set(key, bad);
+      expect(await readCachedDetail(storage, 'u1', WO)).toBeNull();
+    }
   });
 });
 
@@ -349,6 +430,7 @@ describe('JobFallback (T-WO-6)', () => {
   it('shows "Couldn\'t load this job" with Retry when there is nothing cached', async () => {
     const onRetry = vi.fn();
     const { container } = wrap(<JobFallback woId={WO} reason="error" onRetry={onRetry} />);
+    expect(screen.getByTestId('detail-back')).toHaveAttribute('href', '/inbox'); // never a dead end
     expect(await screen.findByTestId('detail-error')).toHaveTextContent("Couldn't load this job");
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetry).toHaveBeenCalled();
@@ -359,7 +441,8 @@ describe('JobFallback (T-WO-6)', () => {
     await writeCachedDetail(createLocalStorage(), 'u1', full());
     wrap(<JobFallback woId={WO} reason="gone" />);
     expect(screen.getByTestId('detail-gone')).toHaveTextContent('This job is no longer available.');
-    expect(screen.getByRole('link', { name: 'Back to inbox' })).toHaveAttribute('href', '/inbox');
+    expect(screen.getByRole('link', { name: 'Go to inbox' })).toHaveAttribute('href', '/inbox');
+    expect(screen.getByTestId('detail-back')).toBeInTheDocument();
     expect(screen.queryByTestId('decision-summary')).not.toBeInTheDocument();
   });
 

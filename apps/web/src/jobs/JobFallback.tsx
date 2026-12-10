@@ -7,6 +7,7 @@ import { EmptyState, ErrorState, SkeletonList } from '@insmartfix/ui-web';
 import { createLocalStorage } from '../adapters';
 import { TopBar, useMe } from '../shell';
 import { readCachedDetail } from './cache';
+import { BackLink } from './BackLink';
 import { DETAIL_COPY, JobView } from './JobView';
 
 export interface JobFallbackProps {
@@ -45,7 +46,7 @@ export function JobFallback({ woId, reason, onRetry }: JobFallbackProps) {
   if (reason === 'gone')
     return (
       <>
-        <TopBar title="Work order" />
+        <TopBar title="Work order" leading={<BackLink />} />
         <main className="flex flex-col gap-4 p-4">
           <EmptyState
             data-testid="detail-gone"
@@ -55,7 +56,7 @@ export function JobFallback({ woId, reason, onRetry }: JobFallbackProps) {
                 href="/inbox"
                 className="inline-flex min-h-button items-center text-body-strong text-brand-text"
               >
-                Back to inbox
+                Go to inbox
               </Link>
             }
           />
@@ -66,18 +67,18 @@ export function JobFallback({ woId, reason, onRetry }: JobFallbackProps) {
   if (cached === undefined)
     return (
       <>
-        <TopBar title="Work order" />
+        <TopBar title="Work order" leading={<BackLink />} />
         <main className="p-4">
           <SkeletonList label="Loading this job" count={2} />
         </main>
       </>
     );
 
-  if (cached) return <JobView detail={cached} stale />;
+  if (cached) return <JobView detail={cached} stale="error" />;
 
   return (
     <>
-      <TopBar title="Work order" />
+      <TopBar title="Work order" leading={<BackLink />} />
       <main className="p-4">
         <ErrorState
           data-testid="detail-error"

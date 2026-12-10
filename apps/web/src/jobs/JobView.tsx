@@ -1,7 +1,6 @@
 'use client';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { OFFER_UNAVAILABLE_TOAST } from '@insmartfix/core';
 import { apiErrorInfo, newIdempotencyKey, type WorkOrderDetail } from '@insmartfix/contracts';
 import {
@@ -23,11 +22,14 @@ import { createLocalStorage } from '../adapters';
 import { OfferSla } from '../inbox/useSla';
 import { TopBar, useMe, useOnline, useShellPorts } from '../shell';
 import { writeCachedDetail } from './cache';
+import { BackLink } from './BackLink';
 import { primaryAction } from './primaryAction';
 
 export const DETAIL_COPY = {
   loadFailed: "Couldn't load this job",
   refreshFailed: "Couldn't refresh this job. Showing the last packet you loaded.",
+  offlineCopy: "You're offline. Showing the last packet you loaded.",
+  lifecycleHint: "Updating this job's stage isn't available on the web yet.",
   gone: 'This job is no longer available.',
   actionFailed: "Couldn't reach the server. Please try again.",
   offlineAction: "You're offline. Reconnect to respond to this offer.",
@@ -35,22 +37,28 @@ export const DETAIL_COPY = {
 
 export interface JobViewProps {
   detail: WorkOrderDetail;
-  /** The server could not be reached or answered with an error: this is the last packet we hold. */
-  stale?: boolean;
+  /**
+   * This is the last packet this device holds, not a fresh one: `error` (the server could not be
+   * reached or answered with an error, so a refresh is worth offering) or `offline`.
+   */
+  stale?: false | 'error' | 'offline';
+  /** Rendered inside another screen (the offline read from the inbox): no page chrome of its own. */
+  onBack?: () => void;
+  /** Reload the job from the server (default: re-run the page). */
+  onRetry?: () => void;
   /** Test seam for the same-origin API. */
   api?: BrowserApiOptions;
 }
 
-/** The back link used in the title bar: a >= 44 px target. */
-function BackLink() {
-  return (
-    <Link
-      href="/inbox"
-      aria-label="Back to inbox"
-      className="inline-flex min-h-tap min-w-tap items-center rounded-sm text-body-strong text-primary no-underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-    >
-      ‹ Inbox
-    </Link>
+function Shell({ embedded, children }: { embedded: boolean; children: React.ReactNode }) {
+  return embedded ? (
+    <div data-testid="job-screen" className="flex flex-1 flex-col">
+      {children}
+    </div>
+  ) : (
+    <main data-testid="job-screen" className="flex flex-1 flex-col">
+      {children}
+    </main>
   );
 }
 
@@ -61,7 +69,13 @@ function BackLink() {
  * packet is ready without a second fetch (T-ACC-1). The last good detail is kept on the device for
  * offline reads (FR-3.8).
  */
-export function JobView({ detail: serverDetail, stale = false, api }: JobViewProps) {
+export function JobView({
+  detail: serverDetail,
+  stale = false,
+  onBack,
+  onRetry,
+  api,
+}: JobViewProps) {
   const router = useRouter();
   const me = useMe();
   const { clock } = useShellPorts();
@@ -76,8 +90,9 @@ export function JobView({ detail: serverDetail, stale = false, api }: JobViewPro
       ? override
       : serverDetail;
 
-  useMemo(() => {
-    if (typeof window !== 'undefined') clock.observe(detail.server_time);
+  // Align the countdown with the server clock before paint (FR-2.4).
+  useLayoutEffect(() => {
+    clock.observe(detail.server_time);
   }, [clock, detail.server_time]);
 
   // Keep the last good packet for offline reads; never cache a copy we already know is stale.
@@ -157,14 +172,29 @@ export function JobView({ detail: serverDetail, stale = false, api }: JobViewPro
 
   return (
     <>
-      <TopBar title="Work order" leading={<BackLink />} />
-      <main data-testid="job-screen" className="flex flex-1 flex-col">
+      {onBack ? (
+        <div className="flex min-h-[56px] items-center gap-2 border-b border-border bg-surface-2 px-4">
+          <BackLink onBack={onBack} />
+          <h2 className="m-0 flex-1 truncate text-headline text-primary">Work order</h2>
+        </div>
+      ) : (
+        <TopBar title="Work order" leading={<BackLink />} />
+      )}
+      <Shell embedded={!!onBack}>
         <div className="flex flex-col gap-4 p-4">
-          {stale ? (
+          {stale === 'offline' ? (
+            <p
+              role="status"
+              data-testid="detail-stale"
+              className="m-0 rounded-lg border border-border-strong bg-surface-1 p-4 text-body-strong text-primary"
+            >
+              {DETAIL_COPY.offlineCopy}
+            </p>
+          ) : stale ? (
             <ErrorState
               data-testid="detail-stale"
               message={DETAIL_COPY.refreshFailed}
-              onRetry={() => router.refresh()}
+              onRetry={onRetry ?? (() => router.refresh())}
             />
           ) : null}
 
@@ -212,7 +242,9 @@ export function JobView({ detail: serverDetail, stale = false, api }: JobViewPro
             label={action.label}
             busy={accepting}
             busyLabel="Accepting…"
-            disabled={!online || declining}
+            // A copy we know is stale must not be accepted: the offer may be long gone.
+            disabled={!online || declining || !!stale}
+            hint={action.kind === 'accept' ? undefined : DETAIL_COPY.lifecycleHint}
             onPrimary={action.kind === 'accept' ? () => void onAccept() : undefined}
             secondary={
               isOffer ? (
@@ -220,7 +252,7 @@ export function JobView({ detail: serverDetail, stale = false, api }: JobViewPro
                   variant="quiet"
                   data-testid="detail-decline"
                   aria-label="Decline this job"
-                  disabled={!online || accepting}
+                  disabled={!online || accepting || !!stale}
                   onClick={() => setDeclineOpen(true)}
                 >
                   Decline
@@ -229,7 +261,7 @@ export function JobView({ detail: serverDetail, stale = false, api }: JobViewPro
             }
           />
         ) : null}
-      </main>
+      </Shell>
 
       <DeclineSheet
         key={declineOpen ? 'open' : 'closed'}

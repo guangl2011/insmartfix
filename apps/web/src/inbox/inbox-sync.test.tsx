@@ -1,10 +1,18 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createServerClock, OFFER_UNAVAILABLE_TOAST, type ClockPort } from '@insmartfix/core';
 import type { OfferSummary, ScheduleResponse } from '@insmartfix/contracts';
 import { isValidIdempotencyKey } from '@insmartfix/contracts';
-import { ShellProvider, type ShellPorts } from '../shell';
-import { ACCEPT_FAILED_TOAST, InboxView, LOAD_ERROR, OFFLINE_ACTION_TOAST } from './InboxView';
+import { createLocalStorage } from '../adapters';
+import { writeCachedDetail } from '../jobs/cache';
+import { IdentityProvider, ShellProvider, type ShellPorts } from '../shell';
+import {
+  ACCEPT_FAILED_TOAST,
+  InboxView,
+  LOAD_ERROR,
+  NOT_SAVED_TOAST,
+  OFFLINE_ACTION_TOAST,
+} from './InboxView';
 
 const push = vi.fn();
 const replace = vi.fn();
@@ -135,7 +143,11 @@ function setup(api: Api, w = world(), initial = sched([card('a', 4), card('b', 1
   };
   const view = render(
     <ShellProvider ports={w.ports}>
-      <InboxView schedule={initial} sync={{ origin: 'http://app.test', fetchImpl }} />
+      <IdentityProvider
+        me={{ user_id: 'u1', name: 'Marco', role: 'contractor', tenant_id: 't' } as never}
+      >
+        <InboxView schedule={initial} sync={{ origin: 'http://app.test', fetchImpl }} />
+      </IdentityProvider>
     </ShellProvider>,
   );
   return { w, calls, view, user: userEvent.setup() };
@@ -406,5 +418,62 @@ describe('a11y: only the soonest countdown announces (T-A11Y-2)', () => {
     setup({ schedule: () => sched([card('a', 4), card('b', 12)]) });
     expect(await screen.findByTestId('offer-a-sla')).toHaveAttribute('aria-live', 'polite');
     expect(screen.getByTestId('offer-b-sla')).toHaveAttribute('aria-live', 'off');
+  });
+});
+
+describe('T-WO-6: opening a job offline reads the last packet in place (FR-3.8)', () => {
+  const cachedJob = () =>
+    ({
+      ...card('a', 4),
+      server_time: iso(NOW),
+      match_reason: 'x',
+      decision: null,
+      pre_diagnostic_available: false,
+      packet: null,
+      lifecycle_history: [],
+      predicted_failure_code: null,
+    }) as never;
+
+  beforeEach(() => localStorage.clear());
+
+  it('shows the cached job without navigating, and Back returns to the inbox', async () => {
+    await writeCachedDetail(createLocalStorage(), 'u1', cachedJob());
+    const { user } = setup({ schedule: () => sched([card('a', 4)]) }, world({ online: false }));
+    await user.click(await screen.findByRole('link', { name: /RTU-a/ }));
+    expect(await screen.findByTestId('detail-stale')).toHaveTextContent(
+      "You're offline. Showing the last packet you loaded.",
+    );
+    expect(screen.getByTestId('detail-header')).toHaveTextContent('RTU-a');
+    expect(screen.getByTestId('action-primary')).toBeDisabled();
+    expect(push).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('detail-back'));
+    expect(await screen.findByTestId('offer-a')).toBeInTheDocument();
+    expect(screen.queryByTestId('detail-stale')).not.toBeInTheDocument();
+  });
+
+  it('says so when this device holds nothing for that job', async () => {
+    const { user } = setup({ schedule: () => sched([card('a', 4)]) }, world({ online: false }));
+    await user.click(await screen.findByRole('link', { name: /RTU-a/ }));
+    expect(await screen.findByText(NOT_SAVED_TOAST)).toBeInTheDocument();
+    expect(screen.queryByTestId('job-screen')).not.toBeInTheDocument();
+  });
+
+  it('online, the card link navigates normally (not intercepted)', async () => {
+    await writeCachedDetail(createLocalStorage(), 'u1', cachedJob());
+    setup({ schedule: () => sched([card('a', 4)]) });
+    const link = await screen.findByRole('link', { name: /RTU-a/ });
+    const notPrevented = fireEvent.click(link);
+    expect(notPrevented).toBe(true);
+    expect(screen.queryByTestId('detail-stale')).not.toBeInTheDocument();
+  });
+
+  it('when the connection returns, the in-place copy offers a reload that opens the job for real', async () => {
+    await writeCachedDetail(createLocalStorage(), 'u1', cachedJob());
+    const { user, w } = setup({ schedule: () => sched([card('a', 4)]) }, world({ online: false }));
+    await user.click(await screen.findByRole('link', { name: /RTU-a/ }));
+    await screen.findByTestId('detail-stale');
+    await w.setOnline(true);
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    expect(push).toHaveBeenCalledWith('/jobs/a');
   });
 });

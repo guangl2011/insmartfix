@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Button } from './Button';
 import { cx } from './cx';
 
@@ -13,6 +13,8 @@ export interface StickyActionBarProps {
   onPrimary?: () => void;
   /** A neutral secondary beside the primary (Decline while the job is an offer). */
   secondary?: ReactNode;
+  /** Why the primary is not available right now; tied to the button with `aria-describedby`. */
+  hint?: string;
   className?: string;
 }
 
@@ -28,18 +30,30 @@ export function StickyActionBar({
   disabled = false,
   onPrimary,
   secondary,
+  hint,
   className,
 }: StickyActionBarProps) {
+  const hintId = useId();
   return (
     <div
       data-testid="action-bar"
       className={cx(
-        'sticky bottom-0 z-30 mt-auto flex items-center gap-3 border-t border-border bg-surface-2 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]',
+        'sticky bottom-0 z-30 mt-auto flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-border bg-surface-2 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]',
         className,
       )}
     >
+      {hint ? (
+        <p
+          id={hintId}
+          data-testid="action-hint"
+          className="m-0 basis-full text-body text-secondary"
+        >
+          {hint}
+        </p>
+      ) : null}
       {secondary}
       <Button
+        aria-describedby={hint ? hintId : undefined}
         variant="primary"
         data-testid="action-primary"
         busy={busy}

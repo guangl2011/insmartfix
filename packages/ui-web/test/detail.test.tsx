@@ -200,6 +200,15 @@ describe('T-WO-5: StickyActionBar (FR-3.7)', () => {
   });
 });
 
+describe('StickyActionBar hint', () => {
+  it('ties a visible hint to the primary with aria-describedby', () => {
+    render(<StickyActionBar label="Mark en route" hint="Not available on the web yet." />);
+    const hint = screen.getByTestId('action-hint');
+    expect(hint).toHaveTextContent('Not available on the web yet.');
+    expect(screen.getByTestId('action-primary')).toHaveAttribute('aria-describedby', hint.id);
+  });
+});
+
 describe('format helpers', () => {
   it('ageLabel and percent', () => {
     expect(ageLabel(iso(NOW), NOW)).toBe('today');

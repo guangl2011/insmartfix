@@ -77,6 +77,41 @@ test.describe('Work-order detail', () => {
     await context.setOffline(false);
   });
 
+  // @smoke: runs in the PR gate against the compose stack, because the offline read has to be seen
+  // in a real browser (a client-side navigation with no signal falls back to a full page load).
+  test('T-WO-6: a job opened online can be read offline from the inbox @smoke', async ({
+    page,
+    context,
+  }) => {
+    await page.goto('/inbox');
+    const link = page
+      .getByRole('region', { name: /Offers/ })
+      .getByRole('link')
+      .first();
+    const href = (await link.getAttribute('href'))!;
+    await link.click();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page.getByTestId('detail-header')).toBeVisible();
+    // The detail is cached on the device once it has rendered.
+    await page.waitForFunction(() =>
+      Object.keys(localStorage).some((k) => k.startsWith('ifx:wo:')),
+    );
+    await page.getByTestId('detail-back').click();
+    await expect(page).toHaveURL(/\/inbox$/);
+
+    await context.setOffline(true);
+    await page.locator(`a[href="${href}"]`).first().click();
+    await expect(page.getByTestId('detail-stale')).toContainText("You're offline");
+    await expect(page.getByTestId('detail-header')).toBeVisible();
+    await expect(
+      page.getByTestId('decision-summary').or(page.getByTestId('packet-no-history')),
+    ).toBeVisible();
+    await expect(page.getByTestId('action-primary')).toBeDisabled();
+    await page.getByTestId('detail-back').click();
+    await expect(page.getByRole('region', { name: /Offers/ })).toBeVisible();
+    await context.setOffline(false);
+  });
+
   test('a job that is not yours is "no longer available"', async ({ page }) => {
     await page.goto('/jobs/00000000-0000-4000-8000-000000000507');
     await expect(page.getByTestId('detail-gone')).toContainText('This job is no longer available.');
