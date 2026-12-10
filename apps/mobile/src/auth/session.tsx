@@ -11,6 +11,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -76,17 +77,26 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
   // hook the client calls on a 401. Plain mutable state shared with the client, not render data.
   const [box] = useState(createTokenBox);
 
+  // Bumped by every clear and every sign-in; a clear that finishes after a newer sign-in must not
+  // overwrite it. `clearing` lets sign-in wait for an in-flight clear.
+  const generation = useRef(0);
+  const clearing = useRef<Promise<unknown> | null>(null);
+
   const clearLocalSession = useCallback(async (): Promise<ClearResult> => {
+    const mine = ++generation.current;
     // The token leaves memory first so no further call is authenticated while the keychain clears.
     box.set(null);
     let result: ClearResult = { ok: true };
-    try {
-      await store.clear();
-    } catch (error) {
+    const run = store.clear().catch((error: unknown) => {
       result = { ok: false, error };
+    });
+    clearing.current = run;
+    await run;
+    if (clearing.current === run) clearing.current = null;
+    if (generation.current === mine) {
+      setSession(null);
+      setStatus('signedOut');
     }
-    setSession(null);
-    setStatus('signedOut');
     return result;
   }, [store, box]);
 
@@ -132,6 +142,7 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
 
   const signIn = useCallback(
     async (email: string, password: string): Promise<SignInResult> => {
+      await clearing.current; // never sign in underneath a clear that is still deleting
       let res;
       try {
         res = await api.POST('/v1/auth/login', { body: { email: email.trim(), password } });
@@ -150,6 +161,7 @@ export function SessionProvider({ children, tokenStore }: SessionProviderProps) 
           // Keychain write failed: do not run an unpersisted session; report it and keep the form.
           return { ok: false, reason: 'server' };
         }
+        generation.current += 1;
         box.set(s.access_token);
         setSession(s);
         setStatus('signedIn');

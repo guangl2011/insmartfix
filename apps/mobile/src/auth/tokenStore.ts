@@ -52,7 +52,13 @@ export function createSecureTokenStore(store: typeof SecureStore = SecureStore):
   };
   return {
     async load() {
-      const pending = await store.getItemAsync(PENDING_CLEAR_KEY, OPTIONS).catch(() => null);
+      // Fail closed: if the flag cannot be read, assume a clear is pending and do not restore.
+      let pending: string | null = '1';
+      try {
+        pending = await store.getItemAsync(PENDING_CLEAR_KEY, OPTIONS);
+      } catch {
+        pending = '1';
+      }
       if (pending) {
         // An earlier sign-out did not finish: finish it, and do not restore the session.
         await deleteSession().catch(() => {});
@@ -67,7 +73,11 @@ export function createSecureTokenStore(store: typeof SecureStore = SecureStore):
         return null;
       }
     },
-    save: (session) => store.setItemAsync(SESSION_KEY, JSON.stringify(session), OPTIONS),
+    async save(session) {
+      await store.setItemAsync(SESSION_KEY, JSON.stringify(session), OPTIONS);
+      // A fresh session supersedes any failed earlier clear (else the next launch would delete it).
+      await store.deleteItemAsync(PENDING_CLEAR_KEY, OPTIONS).catch(() => {});
+    },
     /** Rejects if the keychain delete failed (a pending-clear flag is then kept for next launch). */
     clear: deleteSession,
   };

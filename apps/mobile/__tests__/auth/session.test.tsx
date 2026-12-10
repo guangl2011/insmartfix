@@ -130,4 +130,84 @@ describe('session hardening (M5-T3 follow-up)', () => {
     });
     await waitFor(() => expect(live().status).toBe('signedOut'));
   });
+
+  it('T-AUTH-5 signing in after a failed clear drops the pending flag, so the new session survives relaunch', async () => {
+    await mount();
+    (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(new Error('keychain'));
+    await act(async () => {
+      await live().clearLocalSession();
+    });
+    expect(keychain.get(PENDING_CLEAR_KEY)).toBe('1');
+    await act(async () => {
+      await live().signIn('marco@test.insmart.ai', 'pw');
+    });
+    expect(keychain.has(PENDING_CLEAR_KEY)).toBe(false);
+    const t2 = createTestServices();
+    await render(
+      <ServicesProvider services={t2.services}>
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>
+      </ServicesProvider>,
+    );
+    await waitFor(() => expect(live().status).toBe('signedIn'));
+    expect(keychain.has(SESSION_KEY)).toBe(true);
+  });
+
+  it('T-AUTH-5 a retry that fails again at launch keeps the flag and still does not restore', async () => {
+    await mount();
+    (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(new Error('keychain'));
+    await act(async () => {
+      await live().clearLocalSession();
+    });
+    (SecureStore.deleteItemAsync as jest.Mock).mockRejectedValueOnce(new Error('keychain again'));
+    await render(
+      <ServicesProvider services={createTestServices().services}>
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>
+      </ServicesProvider>,
+    );
+    await waitFor(() => expect(live().status).toBe('signedOut'));
+    expect(keychain.get(PENDING_CLEAR_KEY)).toBe('1');
+    expect(keychain.has(SESSION_KEY)).toBe(true);
+  });
+
+  it('T-AUTH-5 fails closed when the pending-clear flag cannot be read', async () => {
+    const t = createTestServices();
+    seedSession(t.mock);
+    (SecureStore.getItemAsync as jest.Mock).mockRejectedValueOnce(new Error('keychain'));
+    await render(
+      <ServicesProvider services={t.services}>
+        <SessionProvider>
+          <Probe />
+        </SessionProvider>
+      </ServicesProvider>,
+    );
+    await waitFor(() => expect(keychain.has(SESSION_KEY)).toBe(false));
+    expect(live().status).toBe('signedOut');
+  });
+
+  it('T-AUTH-5 a stale clear cannot overwrite a newer sign-in', async () => {
+    await mount();
+    let release!: () => void;
+    (SecureStore.deleteItemAsync as jest.Mock).mockImplementationOnce(
+      () => new Promise<void>((r) => (release = r)),
+    );
+    let clearing!: Promise<unknown>;
+    await act(async () => {
+      clearing = live().clearLocalSession();
+    });
+    let signing!: Promise<unknown>;
+    await act(async () => {
+      signing = live().signIn('marco@test.insmart.ai', 'pw'); // waits for the clear
+    });
+    await act(async () => {
+      release();
+      await clearing;
+      await signing;
+    });
+    expect(live().status).toBe('signedIn');
+    expect(keychain.has(SESSION_KEY)).toBe(true);
+  });
 });
