@@ -271,6 +271,34 @@ describe('Accept (FR-4.1) and the stale-offer race (T-INBOX-5, FR-2.6)', () => {
     expect(screen.getByTestId('offer-a')).toBeInTheDocument();
   });
 
+  it('a failed accept retried reuses the Idempotency-Key; a definitive answer drops it', async () => {
+    const codes = [503, 409, 200];
+    const { user, calls } = setup({
+      schedule: () => sched([card('a', 4)]),
+      accept: () => {
+        const c = codes.shift()!;
+        return c === 200
+          ? Response.json({ wo_id: 'a' })
+          : c === 409
+            ? unavailable()
+            : new Response(null, { status: c });
+      },
+    });
+    await user.click(await screen.findByTestId('offer-a-accept'));
+    await screen.findByText(ACCEPT_FAILED_TOAST);
+    await user.click(await screen.findByTestId('offer-a-accept'));
+    await waitFor(() => expect(calls.accept).toHaveLength(2));
+    expect(calls.accept[1]!.headers.get('idempotency-key')).toBe(
+      calls.accept[0]!.headers.get('idempotency-key'),
+    );
+    await screen.findByText(OFFER_UNAVAILABLE_TOAST);
+    await user.click(await screen.findByTestId('offer-a-accept'));
+    await waitFor(() => expect(calls.accept).toHaveLength(3));
+    expect(calls.accept[2]!.headers.get('idempotency-key')).not.toBe(
+      calls.accept[1]!.headers.get('idempotency-key'),
+    );
+  });
+
   it('exactly one Accept per view is the brand primary: the soonest offer', async () => {
     setup({ schedule: () => sched([card('a', 4), card('b', 12)]) });
     expect(await screen.findByTestId('offer-a-accept')).toHaveAttribute('data-variant', 'primary');
@@ -365,6 +393,25 @@ describe('FR-4.2: a declined offer leaves at once and the sheet starts clean', (
     expect(await screen.findByText("Couldn't decline this offer. Try again.")).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByTestId('offer-a')).toBeInTheDocument();
+  });
+});
+
+describe('decline key reuse (D12)', () => {
+  it('a failed decline retried with the same body reuses the key', async () => {
+    let n = 0;
+    const { user, calls } = setup({
+      schedule: () => sched([card('a', 4)]),
+      decline: () =>
+        n++ === 0 ? new Response(null, { status: 503 }) : new Response(null, { status: 204 }),
+    });
+    await user.click(await screen.findByTestId('offer-a-decline'));
+    await user.click(await screen.findByTestId('decline-skip'));
+    await screen.findByText("Couldn't decline this offer. Try again.");
+    await user.click(screen.getByTestId('decline-skip'));
+    await waitFor(() => expect(calls.decline).toHaveLength(2));
+    expect(calls.decline[1]!.req.headers.get('idempotency-key')).toBe(
+      calls.decline[0]!.req.headers.get('idempotency-key'),
+    );
   });
 });
 

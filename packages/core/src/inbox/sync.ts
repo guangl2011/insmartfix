@@ -36,7 +36,8 @@ export interface ScheduleResponse<O extends InboxItem> {
 
 /** What the accept adapter reports. Thrown errors are treated as network failures. */
 export type AcceptOutcome<D> =
-  { ok: true; detail: D } | { ok: false; status: number; code?: string; reason?: string };
+  | { ok: true; detail: D }
+  | { ok: false; status: number; code?: string; reason?: string };
 
 export type AcceptResult<D> =
   | { kind: 'accepted'; detail: D }

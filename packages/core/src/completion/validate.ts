@@ -18,7 +18,12 @@ export const COMPLETION_LIMITS = {
 } as const;
 
 export type CompletionErrorCode =
-  'required' | 'unknown_code' | 'out_of_range' | 'step' | 'too_long' | 'too_many';
+  | 'required'
+  | 'unknown_code'
+  | 'out_of_range'
+  | 'step'
+  | 'too_long'
+  | 'too_many';
 
 export interface FieldError {
   code: CompletionErrorCode;

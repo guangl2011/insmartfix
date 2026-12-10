@@ -60,10 +60,12 @@ function setup(opts: { visible?: boolean; online?: boolean } = {}) {
     if (next) last = next;
     return last;
   });
-  const accept = vi.fn(async (_wo: string): Promise<AcceptOutcome<{ wo_id: string }>> => ({
-    ok: true,
-    detail: { wo_id: _wo },
-  }));
+  const accept = vi.fn(
+    async (_wo: string): Promise<AcceptOutcome<{ wo_id: string }>> => ({
+      ok: true,
+      detail: { wo_id: _wo },
+    }),
+  );
   const serverClock = createServerClock(clock);
   const sync = createInboxSync<Offer, { wo_id: string }>({
     fetchSchedule,

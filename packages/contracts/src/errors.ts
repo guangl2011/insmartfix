@@ -43,7 +43,8 @@ function isEnvelope(value: unknown): value is ApiErrorEnvelope {
 }
 
 export type ApiErrorOf<C extends ErrorCode> =
-  (ApiErrorEnvelope & { error: { code: C } }) | ApiRequestError<C>;
+  | (ApiErrorEnvelope & { error: { code: C } })
+  | ApiRequestError<C>;
 
 /**
  * True when `value` is an API error (the `error` from an openapi-fetch result, or a thrown

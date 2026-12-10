@@ -106,7 +106,7 @@ function setup(
     stale?: false | 'error' | 'offline';
     onBack?: () => void;
     accept?: () => Response | Promise<Response>;
-    decline?: () => Response;
+    decline?: () => Response | Promise<Response>;
   } = {},
 ) {
   const calls: Calls = { accept: [], decline: [] };
@@ -293,6 +293,22 @@ describe('Decline from the detail (FR-4.2)', () => {
     await user.click(await screen.findByTestId('decline-skip'));
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/inbox'));
     expect(calls.decline[0]!.body).toEqual({});
+  });
+
+  it('a double tap sends one decline while the first is in flight', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    const { user, calls } = setup(full(), {
+      decline: async () => {
+        await held;
+        return new Response(null, { status: 204 });
+      },
+    });
+    await user.click(screen.getByTestId('detail-decline'));
+    await user.dblClick(await screen.findByTestId('decline-skip'));
+    expect(calls.decline).toHaveLength(1);
+    release();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/inbox'));
   });
 
   it('a 409 closes the sheet with the toast; a failure keeps the sheet', async () => {

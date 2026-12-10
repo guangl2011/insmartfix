@@ -128,6 +128,7 @@ export function JobView({
   const acceptLock = useRef(false);
   const [declineOpen, setDeclineOpen] = useState(false);
   const [declining, setDeclining] = useState(false);
+  const declineLock = useRef(false);
 
   const toLogin = useCallback(() => router.replace('/login'), [router]);
 
@@ -284,6 +285,8 @@ export function JobView({
 
   async function onDecline(body: { reason?: DeclineReason; note?: string }) {
     if (!online) return setToast(DETAIL_COPY.offlineAction);
+    if (declineLock.current) return;
+    declineLock.current = true;
     setDeclining(true);
     // A different body is a different mutation and needs its own key (else 422).
     const scope = `decline:${detail.wo_id}:${body.reason ?? ''}:${body.note ?? ''}`;
@@ -308,6 +311,7 @@ export function JobView({
     } catch {
       setToast(DETAIL_COPY.actionFailed);
     } finally {
+      declineLock.current = false;
       setDeclining(false);
     }
   }
