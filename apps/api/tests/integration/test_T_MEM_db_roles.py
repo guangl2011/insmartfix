@@ -386,3 +386,29 @@ def test_runtime_role_can_revoke_tokens(app_conn: Connection, world: World) -> N
         ),
         {"id": world.contractor_user_id},
     )
+
+
+# --- T-MEM-2 (owner): immutable for every role, not only through grants ----------------------
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE memory_events SET payload = '{\"x\": 1}'::jsonb WHERE id = :id",
+        "DELETE FROM memory_events WHERE id = :id",
+        "TRUNCATE memory_events",
+    ],
+)
+def test_T_MEM_2_schema_owner_cannot_rewrite_memory_events(
+    app_engine: Engine, migrator_engine: Engine, world: World, statement: str
+) -> None:
+    event_id = _committed_event(app_engine, world)
+    with migrator_engine.connect() as conn, pytest.raises(DBAPIError, match="append-only"):
+        conn.execute(text(statement), {"id": event_id})
+    with app_engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT count(*) FROM memory_events WHERE id = :id"), {"id": event_id}
+            ).scalar_one()
+            == 1
+        )
