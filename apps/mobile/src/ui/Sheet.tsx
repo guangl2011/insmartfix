@@ -24,7 +24,13 @@ export function Sheet({ visible, title, onDismiss, children, testID = 'sheet' }:
           accessibilityRole="button"
           accessibilityLabel="Close"
           onPress={onDismiss}
-          style={[StyleSheet.absoluteFill, styles.backdrop]}
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              backgroundColor:
+                theme.mode === 'dark' ? 'rgba(0, 0, 0, 0.6)' : 'rgba(11, 26, 36, 0.4)',
+            },
+          ]}
         />
         <View
           testID={testID}
@@ -33,7 +39,8 @@ export function Sheet({ visible, title, onDismiss, children, testID = 'sheet' }:
             styles.panel,
             {
               backgroundColor: theme.colors.surface2,
-              borderColor: theme.colors.border,
+              // Dark: a >= 3:1 edge against the scrim.
+              borderColor: theme.mode === 'dark' ? theme.colors.textMuted : theme.colors.border,
               paddingBottom: 16 + insets.bottom,
             },
           ]}
@@ -66,7 +73,6 @@ export function Sheet({ visible, title, onDismiss, children, testID = 'sheet' }:
 
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
-  backdrop: { backgroundColor: 'rgba(11, 26, 36, 0.4)' },
   panel: {
     borderTopLeftRadius: 12,
     borderTopRightRadius: 12,

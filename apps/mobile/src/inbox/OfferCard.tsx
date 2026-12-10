@@ -51,7 +51,7 @@ export function OfferCard({
       testID={testID ?? `offer-${offer.wo_id}`}
       style={[
         styles.card,
-        { backgroundColor: c.surface2, borderColor: c.border, opacity: dimmed ? 0.6 : 1 },
+        { backgroundColor: c.surface2, borderColor: c.border, opacity: dimmed ? 0.7 : 1 },
       ]}
     >
       <View style={styles.top}>

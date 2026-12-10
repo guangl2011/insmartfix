@@ -84,7 +84,8 @@ describe('inbox (M5-T4)', () => {
     const g = gate('/me/schedule');
     await openInbox(undefined, { wrapFetch: g.wrap });
     expect(await screen.findByTestId('inbox-skeleton')).toBeOnTheScreen();
-    expect(screen.getAllByLabelText('Loading').length).toBe(3);
+    expect(screen.getByLabelText('Loading your jobs')).toBeOnTheScreen(); // one grouped node
+    expect(screen.getAllByTestId(/^inbox-skeleton-card-/)).toHaveLength(3);
     expect(screen.queryByRole('progressbar')).toBeNull();
     expect(screen.queryByTestId(OFFER_ID)).toBeNull();
     g.release();

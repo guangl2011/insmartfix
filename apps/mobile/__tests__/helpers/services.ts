@@ -1,9 +1,11 @@
 /** Test services: in-process contract mock, in-memory storage and controllable ports. */
+import { createServerClock } from '@insmartfix/core';
 import { createMockApi, type MockApi } from '@insmartfix/contracts/mocks';
 import {
   createMemoryStorage,
   createFakeConnectivity,
   createFakeVisibility,
+  type FakeClock,
 } from '@insmartfix/core/testing';
 import {
   createAppServices,
@@ -26,6 +28,8 @@ export interface TestServices {
 export interface TestServiceOptions {
   mock?: MockApi;
   storage?: ReturnType<typeof createMemoryStorage>;
+  /** A fake device clock (drives the 20 s inbox refresh deterministically). */
+  deviceClock?: FakeClock;
   /** Wraps the transport (e.g. to hold a request open and observe an in-flight state). */
   wrapFetch?: (inner: AppFetch) => AppFetch;
 }
@@ -60,6 +64,7 @@ export function createTestServices(opts: TestServiceOptions = {}): TestServices 
       connectivity: connectivity.port,
       visibility: visibility.port,
       storage,
+      ...(opts.deviceClock ? { clock: createServerClock(opts.deviceClock) } : {}),
     },
   );
   return { services, mock, connectivity, visibility, storage };
