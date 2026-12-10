@@ -18,9 +18,13 @@ describe('middleware (FR-1.2)', () => {
     expect(res.headers.get('location')).toBeNull();
   });
 
-  it('leaves /login and the M0 home public', () => {
+  it('leaves /login and the /status diagnostic public', () => {
     expect(middleware(req('/login')).headers.get('location')).toBeNull();
-    expect(middleware(req('/')).headers.get('location')).toBeNull();
+    expect(middleware(req('/status')).headers.get('location')).toBeNull();
+  });
+
+  it('sends the signed-out root to /login (it redirects to /inbox when signed in)', () => {
+    expect(middleware(req('/')).headers.get('location')).toBe('http://app.test/login');
   });
 
   it('does not match api routes or static assets', () => {

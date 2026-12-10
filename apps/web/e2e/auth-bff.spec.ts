@@ -10,7 +10,7 @@ test.describe('BFF auth + proxy', () => {
     page,
     context,
   }) => {
-    await page.goto('/');
+    await page.goto('/login');
     expect(await seriousViolations(page)).toEqual([]);
 
     const res = await page.request.post('/api/auth/login', {
@@ -25,7 +25,7 @@ test.describe('BFF auth + proxy', () => {
     expect(cookie).toMatchObject({ httpOnly: true, secure: true, sameSite: 'Lax', path: '/' });
     expect(cookie!.expires).toBeGreaterThan(Date.now() / 1000);
 
-    await page.goto('/');
+    await page.goto('/login');
     expect(await page.evaluate(() => document.cookie)).not.toContain('ifx_session');
     const stored = await page.evaluate(() =>
       JSON.stringify({ ...localStorage, ...sessionStorage }),
@@ -36,7 +36,7 @@ test.describe('BFF auth + proxy', () => {
   test('T-AUTH-7: a client-sent contractor id cannot act as another contractor', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/login');
     const origin = new URL(page.url()).origin;
     await page.request.post('/api/auth/login', {
       data: { email: EMAIL, password: PASSWORD },
@@ -59,7 +59,7 @@ test.describe('BFF auth + proxy', () => {
   test('T-AUTH-17: traversal, encoded paths, __test and cross-origin writes are refused', async ({
     page,
   }) => {
-    await page.goto('/');
+    await page.goto('/login');
     const origin = new URL(page.url()).origin;
     await page.request.post('/api/auth/login', {
       data: { email: EMAIL, password: PASSWORD },
@@ -80,7 +80,7 @@ test.describe('BFF auth + proxy', () => {
   });
 
   test('unauthenticated pages redirect to /login and logout ends the session', async ({ page }) => {
-    await page.goto('/');
+    await page.goto('/login');
     const origin = new URL(page.url()).origin;
     const res = await page.request.get('/inbox', { maxRedirects: 0 });
     expect(res.status()).toBe(307);
