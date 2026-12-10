@@ -37,7 +37,6 @@ export const DETAIL_COPY = {
   loadFailed: "Couldn't load this job",
   refreshFailed: "Couldn't refresh this job. Showing the last packet you loaded.",
   offlineCopy: "You're offline. Showing the last packet you loaded.",
-  lifecycleHint: "Completing this job isn't available on the web yet.",
   stepInvalid: 'That step was already recorded. Showing the latest.',
   undone: 'Undone.',
   gone: 'This job is no longer available.',
@@ -401,18 +400,12 @@ export function JobView({
             busyLabel={accepting ? 'Accepting…' : 'Saving…'}
             // A copy we know is stale must not be accepted: the offer may be long gone.
             disabled={!online || declining || undoing || !!stale}
-            hint={
-              confirming
-                ? CONFIRM_COPY[confirming]
-                : action.kind === 'complete'
-                  ? DETAIL_COPY.lifecycleHint
-                  : undefined
-            }
+            hint={confirming ? CONFIRM_COPY[confirming] : undefined}
             onPrimary={
               action.kind === 'accept'
                 ? () => void onAccept()
                 : action.kind === 'complete'
-                  ? undefined
+                  ? () => router.push(`/jobs/${detail.wo_id}/complete`)
                   : confirming
                     ? () => void onStep(confirming)
                     : () => setConfirming(action.kind as StepKind)

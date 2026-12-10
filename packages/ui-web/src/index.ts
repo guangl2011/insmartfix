@@ -13,10 +13,12 @@ export {
   type DeclineReason,
   type DeclineSheetProps,
 } from './DeclineSheet';
+export { CompletionForm, type CompletionFormProps } from './CompletionForm';
 export { DecisionSummaryCard, type DecisionSummaryCardProps } from './DecisionSummaryCard';
 export { ageLabel, percent } from './format';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorState, type ErrorStateProps } from './ErrorState';
+export { FailureCodePicker, type FailureCodePickerProps } from './FailureCodePicker';
 export { HealthScore, type HealthScoreProps } from './HealthScore';
 export { LifecycleTracker, type LifecycleTrackerProps } from './LifecycleTracker';
 export { matchLabel, OfferCard, type OfferCardProps } from './OfferCard';
