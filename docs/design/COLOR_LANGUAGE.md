@@ -58,10 +58,11 @@ Derived from the logo mark. The shipped ramp is **five named stops**; `--teal` (
 | Subtle fill (metric card) | `--surface-1` | `--surface-1` | `#EDF1F4` |
 | Raised card / panel | `--card` | `--surface-2` | `#FFFFFF` |
 | Hairline border | `--line` | `--border` | `#E2E8EC` |
-| Strong border (hover) | `--line-strong` | `--border-strong` | `#CBD5DC` |
+| Strong border (hover, decorative) | `--line-strong` | `--border-strong` | `#CBD5DC` |
+| Input / control border (≥ 3:1, WCAG 1.4.11) | — | `--border-input` | `#738494` |
 | Text primary (ink) | `--ink` | `--text-primary` | `#0B1A24` |
 | Text secondary | `--ink-muted` | `--text-secondary` | `#54657A` |
-| Text muted (hints, axes) | `--ink-faint` | `--text-muted` | `#8495A6` |
+| Text muted (hints, axes; AA 4.5:1) | `--ink-faint` | `--text-muted` | `#5C6D80` |
 
 **2b · Navy register** — the marketing hero and CTA/accent bands (NOT the app). Teal steps to `--teal-bright` on these grounds; status critical steps to `--crit-bright`.
 
@@ -163,10 +164,11 @@ Radii are small and technical: `--r-sm 3px`, `--r-md 4px`, `--r-lg 6px`.
   /* 2a · Neutral — light register */
   --bg:#F4F6F8; --surface-1:#EDF1F4; --card:#FFFFFF;
   --line:#E2E8EC; --line-strong:#CBD5DC;
-  --ink:#0B1A24; --ink-muted:#54657A; --ink-faint:#8495A6;
+  --ink:#0B1A24; --ink-muted:#54657A; --ink-faint:#5C6D80;
   /* app aliases */
   --surface-0:#F4F6F8; --surface-2:#FFFFFF; --border:#E2E8EC; --border-strong:#CBD5DC;
-  --text-primary:#0B1A24; --text-secondary:#54657A; --text-muted:#8495A6;
+  --border-input:#738494;
+  --text-primary:#0B1A24; --text-secondary:#54657A; --text-muted:#5C6D80;
 
   /* 2b · Neutral — navy expressive register (marketing) */
   --navy:#0C1420; --navy-2:#111E2E; --navy-3:#16263A;
@@ -196,7 +198,8 @@ Radii are small and technical: `--r-sm 3px`, `--r-md 4px`, `--r-lg 6px`.
     /* app dark theme (distinct from the marketing navy register) */
     --surface-0:#0D1417; --surface-1:#1B262B; --surface-2:#151E22;
     --border:#26333A; --border-strong:#33434B;
-    --text-primary:#F1F5F7; --text-secondary:#9FB0B8; --text-muted:#6B7C84;
+    --border-input:#68808A;
+    --text-primary:#F1F5F7; --text-secondary:#9FB0B8; --text-muted:#8499A2;
 
     --status-healthy:#22C55E; --status-healthy-bg:#123122; --status-healthy-fg:#86EFAC;
     --status-medium:#F5B942;  --status-medium-bg:#3A2C0C;  --status-medium-fg:#FCD97D;

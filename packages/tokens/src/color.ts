@@ -16,7 +16,12 @@ export const brand = {
   deep: '#026873',
 } as const;
 
-/** §2a Neutral — the light register and the app dark theme (§7 dark block). */
+/**
+ * §2a Neutral — the light register and the app dark theme (§7 dark block).
+ * - `borderStrong` is decorative (dividers, card edges): below 3:1, never a control boundary.
+ * - `borderInput` is the boundary of inputs and other controls: >= 3:1 on every surface (WCAG 1.4.11).
+ * - `textMuted` is AA body text (>= 4.5:1 on every surface), the quietest text role.
+ */
 export const neutral = {
   light: {
     surface0: '#F4F6F8',
@@ -24,9 +29,10 @@ export const neutral = {
     surface2: '#FFFFFF',
     border: '#E2E8EC',
     borderStrong: '#CBD5DC',
+    borderInput: '#738494',
     textPrimary: '#0B1A24',
     textSecondary: '#54657A',
-    textMuted: '#8495A6',
+    textMuted: '#5C6D80',
   },
   dark: {
     surface0: '#0D1417',
@@ -34,9 +40,10 @@ export const neutral = {
     surface2: '#151E22',
     border: '#26333A',
     borderStrong: '#33434B',
+    borderInput: '#68808A',
     textPrimary: '#F1F5F7',
     textSecondary: '#9FB0B8',
-    textMuted: '#6B7C84',
+    textMuted: '#8499A2',
   },
 } as const;
 
