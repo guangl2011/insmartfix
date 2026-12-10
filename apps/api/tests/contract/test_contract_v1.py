@@ -216,6 +216,7 @@ IMPLEMENTED = {
     "upload_workorder_photo",
     "transition_workorder",
     "get_workorder",
+    "complete_workorder",
 }
 
 
