@@ -15,9 +15,15 @@ interface Route {
   pattern: string;
   /** Upstream path (with `/v1`), `:wo` filled from the match. */
   upstream: string;
+  /** Upstream timeout; uploads get longer than the default. */
+  timeoutMs?: number;
   /** Query parameters that may be forwarded. */
   query?: readonly string[];
 }
+
+export const DEFAULT_TIMEOUT_MS = 15_000;
+/** A 10 MB photo on a weak field connection (FR-7.7) needs longer than a JSON call. */
+export const UPLOAD_TIMEOUT_MS = 60_000;
 
 export const ROUTES: readonly Route[] = [
   { method: 'GET', pattern: 'me', upstream: '/v1/me' },
@@ -30,7 +36,12 @@ export const ROUTES: readonly Route[] = [
     pattern: 'workorders/:wo/transition',
     upstream: '/v1/workorders/:wo/transition',
   },
-  { method: 'POST', pattern: 'workorders/:wo/photos', upstream: '/v1/workorders/:wo/photos' },
+  {
+    method: 'POST',
+    pattern: 'workorders/:wo/photos',
+    upstream: '/v1/workorders/:wo/photos',
+    timeoutMs: UPLOAD_TIMEOUT_MS,
+  },
   { method: 'POST', pattern: 'workorders/:wo/complete', upstream: '/v1/workorders/:wo/complete' },
   { method: 'GET', pattern: 'failure-codes', upstream: '/v1/failure-codes', query: ['subtype'] },
 ];
@@ -39,7 +50,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SUBTYPE = /^[A-Za-z0-9_.-]{1,64}$/;
 
 export type Resolution =
-  | { ok: true; method: Method; upstreamPath: string; search: string }
+  | { ok: true; method: Method; upstreamPath: string; search: string; timeoutMs: number }
   | {
       ok: false;
       status: 400 | 404 | 405;
@@ -88,6 +99,7 @@ export function resolveProxyRequest(method: string, rawPath: string, search: str
       method: route.method,
       upstreamPath: route.upstream.replace(':wo', wo),
       search: filterQuery(search, route.query ?? []),
+      timeoutMs: route.timeoutMs ?? DEFAULT_TIMEOUT_MS,
     };
   }
   return notFound();

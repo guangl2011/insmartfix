@@ -307,3 +307,17 @@ describe('T-AUTH-8: login forwards the real client address', () => {
     expect(seen.at(-1)!.headers.get('x-forwarded-for')).toBeNull();
   });
 });
+
+describe('L1: junk session cookies are refused before the body is read', () => {
+  it('answers 401 for a non-JWT-shaped or oversized token and never touches the API', async () => {
+    const wo = WO.rtu12m;
+    for (const bad of ['tok', `${'a'.repeat(5000)}.b.c`]) {
+      const res = await handleProxy(
+        authed(`/api/v1/workorders/${wo}/photos`, bad, { method: 'POST', body: 'x' }),
+        deps,
+      );
+      expect(res.status).toBe(401);
+    }
+    expect(seen).toHaveLength(0);
+  });
+});

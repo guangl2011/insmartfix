@@ -131,7 +131,7 @@ export async function handleProxy(request: Request, deps: ProxyDeps = {}): Promi
         body: body as BodyInit | undefined,
         redirect: 'manual',
         cache: 'no-store',
-        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+        signal: AbortSignal.timeout(resolved.timeoutMs),
       },
     );
     const headers = copyResponseHeaders(res.headers);

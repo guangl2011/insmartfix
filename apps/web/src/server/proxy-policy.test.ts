@@ -1,9 +1,11 @@
 // @vitest-environment node
 import {
   clientIp,
+  DEFAULT_TIMEOUT_MS,
   forwardHeaders,
   isSameOriginMutation,
   resolveProxyRequest,
+  UPLOAD_TIMEOUT_MS,
 } from './proxy-policy';
 
 const WO = '00000000-0000-4000-8000-000000000a01';
@@ -156,5 +158,15 @@ describe('T-AUTH-8: client address for the login rate limiter', () => {
 
   it('accepts IPv6', () => {
     expect(clientIp(h('2001:db8::1'), 1)).toBe('2001:db8::1');
+  });
+});
+
+describe('L4: upstream timeouts', () => {
+  it('gives photo uploads a longer timeout than JSON calls', () => {
+    expect(resolve('POST', `/api/v1/workorders/${WO}/photos`)).toMatchObject({
+      timeoutMs: UPLOAD_TIMEOUT_MS,
+    });
+    expect(resolve('GET', '/api/v1/me')).toMatchObject({ timeoutMs: DEFAULT_TIMEOUT_MS });
+    expect(UPLOAD_TIMEOUT_MS).toBeGreaterThan(DEFAULT_TIMEOUT_MS);
   });
 });

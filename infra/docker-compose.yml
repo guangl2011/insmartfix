@@ -10,6 +10,9 @@ x-api-env: &api-env
   JWT_SECRET: ${JWT_SECRET}
   FAKE_CLOCK: ${FAKE_CLOCK}
   CORS_ORIGINS: ${CORS_ORIGINS}
+  # CIDRs of the web server / load balancer whose X-Forwarded-For the login rate limiter believes
+  # (D10 M-7). JSON list, like CORS_ORIGINS.
+  TRUSTED_PROXIES: ${TRUSTED_PROXIES:-[]}
   S3_ENDPOINT_URL: ${S3_ENDPOINT_URL}
   S3_BUCKET: ${S3_BUCKET}
   S3_REGION: ${S3_REGION}
@@ -107,6 +110,10 @@ services:
     environment:
       DATA_SOURCE: ${DATA_SOURCE}
       API_BASE_URL: ${API_BASE_URL}
+      # Public origin for the BFF's Origin check, and how many proxies sit in front of the web
+      # server (see infra/.env.example). Both are empty/0 on the local stack.
+      APP_ORIGIN: ${APP_ORIGIN:-}
+      TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
     ports:
       - '127.0.0.1:${WEB_HOST_PORT}:3000'
     depends_on:
