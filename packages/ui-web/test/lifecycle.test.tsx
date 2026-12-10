@@ -1,5 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { LifecycleTracker, StickyActionBar, UNDO_WINDOW_MS, UndoNotice } from '../src';
 import { axeViolations } from './axe';
 
@@ -48,19 +47,27 @@ describe('UndoNotice (FR-6.2)', () => {
     }
   });
 
-  it('calls back on Undo, shows busy, and is cleaned up on unmount (no late expire)', async () => {
-    const onUndo = vi.fn();
-    const onExpire = vi.fn();
-    const { rerender, unmount } = render(
-      <UndoNotice message="m" onUndo={onUndo} onExpire={onExpire} windowMs={50} />,
-    );
-    await userEvent.click(screen.getByTestId('undo'));
-    expect(onUndo).toHaveBeenCalled();
-    rerender(<UndoNotice message="m" busy onUndo={onUndo} onExpire={onExpire} windowMs={50} />);
-    expect(screen.getByTestId('undo')).toHaveAttribute('aria-busy', 'true');
-    unmount();
-    await new Promise((r) => setTimeout(r, 80));
-    expect(onExpire).not.toHaveBeenCalled();
+  it('calls back on Undo, shows busy, and is cleaned up on unmount (no late expire)', () => {
+    // Fake timers: a real 50 ms window races with a slow CI runner (expire fires before unmount).
+    vi.useFakeTimers();
+    try {
+      const onUndo = vi.fn();
+      const onExpire = vi.fn();
+      const { rerender, unmount } = render(
+        <UndoNotice message="m" onUndo={onUndo} onExpire={onExpire} windowMs={50} />,
+      );
+      fireEvent.click(screen.getByTestId('undo'));
+      expect(onUndo).toHaveBeenCalled();
+      rerender(<UndoNotice message="m" busy onUndo={onUndo} onExpire={onExpire} windowMs={50} />);
+      expect(screen.getByTestId('undo')).toHaveAttribute('aria-busy', 'true');
+      unmount();
+      act(() => {
+        vi.advanceTimersByTime(500);
+      });
+      expect(onExpire).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
