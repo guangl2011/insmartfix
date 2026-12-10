@@ -148,6 +148,11 @@ describe('Login (FR-1.1, FR-1.5)', () => {
     expect(await axeViolations(view.container)).toEqual([]);
   });
 
+  it('T-AUTH-4: without JS the form posts, so a password can never land in the URL', () => {
+    const { view } = setup();
+    expect(view.container.querySelector('form')).toHaveAttribute('method', 'post');
+  });
+
   it('T-ERGO-1: the fields and the button are at least 44 px tall', () => {
     setup();
     for (const el of [screen.getByLabelText('Email'), screen.getByLabelText('Password')])

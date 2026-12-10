@@ -70,6 +70,7 @@ export function LoginForm({ endpoint = '/api/auth/login', redirectTo = '/inbox' 
 
   return (
     <form
+      method="post"
       onSubmit={submit}
       noValidate
       aria-describedby={message ? ids.error : undefined}
