@@ -14,13 +14,14 @@ from app.contract.common import IdempotencyKeyHeader, error_responses
 from app.contract.schedule import DeclineRequest, ScheduleResponse
 from app.contract.workorders import WorkOrderDetail
 from app.db.session import get_db
+from app.decision_engine.stub import StubDecisionEngine
 from app.dispatch.accept import accept, refresh_prediction_snapshot
 from app.dispatch.decline import decline
 from app.dispatch.schedule import build_schedule
 from app.identity_gate.deps import Authorized, AuthorizedTarget, gated_router
 from app.identity_gate.policy import Action
 from app.routes import API_PREFIX
-from app.workorders.detail import NullDecisionSource, build_detail
+from app.workorders.detail import EngineDecisionSource, build_detail
 
 DbSession = Annotated[Session, Depends(get_db)]
 router = gated_router(prefix=API_PREFIX, tags=["contractor"])
@@ -92,7 +93,12 @@ def _accept(target: AuthorizedTarget, db: Session) -> WorkOrderDetail:
     at = now()
     accept(db, wo, cid, at)
     detail = build_detail(
-        db, wo, contractor_id=cid, owner_view=False, now=at, decisions=NullDecisionSource()
+        db,
+        wo,
+        contractor_id=cid,
+        owner_view=False,
+        now=at,
+        decisions=EngineDecisionSource(db, StubDecisionEngine(db)),
     )
     # D10 L-4: snapshot the prediction the contractor saw when accepting.
     refresh_prediction_snapshot(db, wo, detail.predicted_failure_code)

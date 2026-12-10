@@ -174,8 +174,8 @@ def test_T_AUTH_16_owner_cannot_act_as_contractor(
             path = template.format(cid=marco.contractor_id, wo=setup.offer_wo)
             res = _call(api, method, path, json, owner.auth)
             assert res.status_code == 403, (owner.role, path, res.text)
-        # Read is allowed (owner serializer; stub until M2-T2).
-        assert api.get(f"/v1/workorders/{setup.offer_wo}", headers=owner.auth).status_code == 501
+        # Read is allowed (owner serializer, M2-T2).
+        assert api.get(f"/v1/workorders/{setup.offer_wo}", headers=owner.auth).status_code == 200
         # Owner/FM have no contractor_id: every /me action → 403.
         assert api.get("/v1/me/schedule", headers=owner.auth).status_code == 403
         for path in (f"/v1/me/accept/{setup.offer_wo}", f"/v1/me/decline/{setup.offer_wo}"):
@@ -185,7 +185,7 @@ def test_T_AUTH_16_owner_cannot_act_as_contractor(
 
 def test_gate_allows_the_offeree_through_to_the_handler(api: TestClient, setup: Setup) -> None:
     marco = setup.midtown.contractors["marco"]
-    assert api.get(f"/v1/workorders/{setup.offer_wo}", headers=marco.auth).status_code == 501
+    assert api.get(f"/v1/workorders/{setup.offer_wo}", headers=marco.auth).status_code == 200
     assert api.get("/v1/me/schedule", headers=marco.auth).status_code == 200
     # Offeree may not do bound-only work yet (row 13).
     res = api.post(
