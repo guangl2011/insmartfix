@@ -84,7 +84,11 @@ function world(opts: { online?: boolean; visible?: boolean } = {}) {
     async advance(ms: number) {
       t += ms;
       await act(async () => {
-        for (const h of [...timers]) if (h.at <= t) (timers.delete(h), h.cb());
+        for (const h of [...timers]) {
+          if (h.at > t) continue;
+          timers.delete(h);
+          h.cb();
+        }
       });
     },
     async setOnline(next: boolean) {

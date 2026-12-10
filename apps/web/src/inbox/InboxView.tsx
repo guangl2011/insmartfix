@@ -58,13 +58,14 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
   const [declining, setDeclining] = useState(false);
 
   // The stale-offer race: the server already moved this offer on (FR-2.6).
-  const { event, clearEvent } = inbox;
-  useEffect(() => {
-    if (event?.type === 'toast') {
-      setToast(event.message);
-      clearEvent();
-    }
-  }, [event, clearEvent]);
+  const { controller } = inbox;
+  useEffect(
+    () =>
+      controller.onEvent((event) => {
+        if (event.type === 'toast') setToast(event.message);
+      }),
+    [controller],
+  );
 
   async function onAccept(woId: string) {
     if (accepting) return;

@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   createInboxSync,
-  type InboxEvent,
   type InboxState,
   type InboxSync,
   type ScheduleResponse as CoreSchedule,
@@ -36,7 +35,6 @@ export interface InboxSyncDeps {
 export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}) {
   const ports = useShellPorts();
   const [state, setState] = useState<InboxState<OfferSummary> | null>(null);
-  const [event, setEvent] = useState<InboxEvent<WorkOrderDetail> | null>(null);
 
   const { controller, decline } = useMemo(() => {
     const origin =
@@ -102,11 +100,9 @@ export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}
 
   useEffect(() => {
     const offState = controller.subscribe(setState);
-    const offEvent = controller.onEvent(setEvent);
     controller.start();
     return () => {
       offState();
-      offEvent();
       controller.stop();
     };
   }, [controller]);
@@ -122,7 +118,5 @@ export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}
     voice: live ? [...live.voiceBookings] : (initial.voice_bookings ?? []),
     status: state?.status ?? ('ready' as const),
     refreshing: state?.refreshing ?? false,
-    event,
-    clearEvent: () => setEvent(null),
   };
 }
