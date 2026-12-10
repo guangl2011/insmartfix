@@ -278,7 +278,9 @@ export interface paths {
         put?: never;
         /**
          * Complete Workorder
-         * @description Submit the completion report; labels calibration (FR-7.4, FR-7.5).
+         * @description Submit the completion report; labels calibration (FR-7.4, FR-7.5). The same
+         *     `Idempotency-Key` returns the original result; another key on a completed WO is
+         *     `409 ALREADY_COMPLETED`.
          */
         post: operations["complete_workorder"];
         delete?: never;
@@ -1822,15 +1824,6 @@ export interface operations {
             };
             /** @description VALIDATION_ERROR, or IDEMPOTENCY_KEY_REUSED for a reused key with a different body */
             422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description NOT_IMPLEMENTED: route is declared in the contract but not built yet */
-            501: {
                 headers: {
                     [name: string]: unknown;
                 };

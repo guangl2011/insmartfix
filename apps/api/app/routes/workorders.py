@@ -22,13 +22,14 @@ from app.decision_engine.stub import StubDecisionEngine
 from app.identity_gate.deps import Authorized, gated_router
 from app.identity_gate.policy import Action
 from app.routes import API_PREFIX
-from app.routes._stub import not_implemented
+from app.workorders.completion import complete
 from app.workorders.detail import EngineDecisionSource, build_detail
 from app.workorders.transition import transition
 
 router = gated_router(prefix=API_PREFIX, tags=["workorders"])
 DbSession = Annotated[Session, Depends(get_db)]
 TRANSITION_ROUTE = API_PREFIX + "/workorders/{wo}/transition"
+COMPLETE_ROUTE = API_PREFIX + "/workorders/{wo}/complete"
 
 
 @router.get(
@@ -94,14 +95,42 @@ def transition_workorder(
 
 
 @router.post(
-    "/workorders/{wo}/complete",
+    COMPLETE_ROUTE.removeprefix(API_PREFIX),
     action=Action.COMPLETE,
     operation_id="complete_workorder",
     response_model=CompletionResponse,
-    responses=error_responses(401, 403, 404, 409, 422, 501),
+    responses=error_responses(401, 403, 404, 409, 422),
 )
 def complete_workorder(
-    target: Authorized, body: CompletionReport, idempotency_key: IdempotencyKeyHeader = None
-) -> JSONResponse:
-    """Submit the completion report; labels calibration (FR-7.4, FR-7.5)."""
-    return not_implemented()
+    target: Authorized,
+    body: CompletionReport,
+    request: Request,
+    db: DbSession,
+    idempotency_key: IdempotencyKeyHeader = None,
+) -> CompletionResponse | JSONResponse:
+    """Submit the completion report; labels calibration (FR-7.4, FR-7.5). The same
+    `Idempotency-Key` returns the original result; another key on a completed WO is
+    `409 ALREADY_COMPLETED`."""
+    assert target.wo is not None  # noqa: S101 — the gate allowed a bound contractor
+    at = now()
+    idem = idempotency_request(
+        key=idempotency_key,
+        user_id=target.principal.user_id,
+        method=request.method,
+        route_template=COMPLETE_ROUTE,
+        target_id=target.wo.wo_id,
+        request_hash=canonical_hash(body),
+    )
+    result = complete(
+        db,
+        wo_id=target.wo.wo_id,
+        actor_user_id=target.principal.user_id,
+        actor_contractor_id=target.principal.contractor_id,
+        body=body,
+        idem=idem,
+        now=at,
+    )
+    db.commit()
+    if isinstance(result, dict):  # idempotent replay of the stored response
+        return JSONResponse({**result, "server_time": at.isoformat()})
+    return result

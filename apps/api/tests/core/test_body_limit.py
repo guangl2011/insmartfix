@@ -49,16 +49,10 @@ def test_garbage_content_length_rejected() -> None:
 
 def test_small_json_and_large_multipart_pass_the_limit() -> None:
     c = TestClient(authed_app())
-    ok = c.post(
-        "/v1/workorders/" + WO + "/complete",
-        json={
-            "failure_code": "X",
-            "actual_fault_matched": True,
-            "labor_hours": 1,
-            "technician_id": "M",
-        },
-    )
-    assert ok.status_code == 501  # reaches the stub
+    # A small JSON body is under the limit, so the middleware lets it through to request
+    # validation (422), not the 413 envelope. (`complete` is a real handler since M2-T5.)
+    ok = c.post("/v1/workorders/" + WO + "/complete", json={})
+    assert ok.status_code == 422
     # A multipart body well over the JSON limit still reaches the photo handler: it is the handler
     # (not the middleware's 413) that answers, here rejecting the second file part with 422.
     big = b"\xff\xd8" + b"0" * (2 * JSON_BODY_LIMIT)

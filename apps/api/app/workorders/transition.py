@@ -44,7 +44,7 @@ BOUND_STATES = frozenset({"ACCEPTED", "IN_PROGRESS", "COMPLETED"})
 LIFECYCLE_TYPES = ("ADVANCE", "CORRECTION")
 
 
-def _refused() -> ApiError:
+def refused() -> ApiError:
     return ApiError(409, ErrorCode.INVALID_TRANSITION)
 
 
@@ -69,7 +69,7 @@ def transition(
         or dispatch.current_contractor_id != actor_contractor_id
         or dispatch.state not in BOUND_STATES
     ):
-        raise _refused()
+        raise refused()
     if idem is not None and (stored := lookup(db, idem)) is not None:
         return stored.body
     wo = db.get(WorkOrder, wo_id)
@@ -101,7 +101,7 @@ def transition(
                 corrects_event_id=target.id,
             )
     except TransitionRefusedError:
-        raise _refused() from None
+        raise refused() from None
     if idem is not None:
         new = replace(new, idempotency_key=scoped_event_key(idem))
     try:
@@ -110,7 +110,7 @@ def transition(
     except IntegrityError as exc:
         if "uq_memory_events_corrects_once" not in str(exc.orig):
             raise
-        raise _refused() from None  # this advance was corrected concurrently
+        raise refused() from None  # this advance was corrected concurrently
     if new.type == "ADVANCE" and dispatch.state == "ACCEPTED":
         dispatch.state = "IN_PROGRESS"
         dispatch.version += 1

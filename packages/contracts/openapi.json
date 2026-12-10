@@ -1004,7 +1004,7 @@
           "workorders"
         ],
         "summary": "Complete Workorder",
-        "description": "Submit the completion report; labels calibration (FR-7.4, FR-7.5).",
+        "description": "Submit the completion report; labels calibration (FR-7.4, FR-7.5). The same\n`Idempotency-Key` returns the original result; another key on a completed WO is\n`409 ALREADY_COMPLETED`.",
         "operationId": "complete_workorder",
         "security": [
           {
@@ -1105,16 +1105,6 @@
           },
           "422": {
             "description": "VALIDATION_ERROR, or IDEMPOTENCY_KEY_REUSED for a reused key with a different body",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorEnvelope"
-                }
-              }
-            }
-          },
-          "501": {
-            "description": "NOT_IMPLEMENTED: route is declared in the contract but not built yet",
             "content": {
               "application/json": {
                 "schema": {
