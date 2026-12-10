@@ -9,6 +9,7 @@
 import { createDraftStore, queueKey, type StoragePort } from '@insmartfix/core';
 import type { ApiClient } from '@insmartfix/contracts';
 import type { ClearResult } from '../auth';
+import { detailCachePrefix } from '../detail/useWorkOrder';
 
 export interface SignOutDeps {
   api: ApiClient;
@@ -41,19 +42,40 @@ export async function countUnsentDrafts(storage: StoragePort, userId: string): P
   }
 }
 
+/** Deletes every key with `prefix` (plus `exact`, if given); one failing delete never skips the rest. */
+async function deleteKeys(storage: StoragePort, prefix: string, exact?: string) {
+  const keys = new Set<string>();
+  if (exact) keys.add(exact);
+  for (const k of await storage.keys(prefix)) keys.add(k);
+  const results = await Promise.allSettled([...keys].map((k) => storage.delete(k)));
+  const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
+/**
+ * Wipes this user's on-device data (FR-8.1). Each step is independent: a failure in one (e.g. a
+ * cached job) never prevents the offline queue (which holds completion notes) or drafts from being
+ * cleared. Rejects afterwards if any step failed, so the caller can report it.
+ */
 export async function wipeUserData(storage: StoragePort, userId: string): Promise<void> {
-  const store = createDraftStore(storage);
-  try {
-    await store.clearAllForUser(userId);
-  } finally {
-    await store.dispose();
-  }
-  // The queue key and any `:corrupt:` copies beside it.
-  // Exact key plus `:`-suffixed copies. A bare prefix would also match another user's key
-  // (`queue:u1` vs `queue:u10`).
-  const base = queueKey(userId);
-  await storage.delete(base);
-  for (const k of await storage.keys(`${base}:`)) await storage.delete(k);
+  const steps = [
+    async () => {
+      const store = createDraftStore(storage);
+      try {
+        await store.clearAllForUser(userId);
+      } finally {
+        await store.dispose();
+      }
+    },
+    // Exact queue key plus `:`-suffixed copies. A bare prefix would also match another user's key
+    // (`queue:u1` vs `queue:u10`).
+    () => deleteKeys(storage, `${queueKey(userId)}:`, queueKey(userId)),
+    // The cached work orders (packets) of this user (FR-3.8).
+    () => deleteKeys(storage, detailCachePrefix(userId)),
+  ];
+  const results = await Promise.allSettled(steps.map((step) => step()));
+  const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) throw failed.reason;
 }
 
 export async function signOut(deps: SignOutDeps): Promise<SignOutResult> {

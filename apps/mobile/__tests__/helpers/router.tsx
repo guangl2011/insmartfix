@@ -6,6 +6,7 @@ import Inbox from '../../app/(tabs)/inbox';
 import Account from '../../app/(tabs)/account';
 import JobsLayout from '../../app/jobs/_layout';
 import Job from '../../app/jobs/[id]/index';
+import Complete from '../../app/jobs/[id]/complete';
 import Login from '../../app/login';
 import type { AppServices } from '../../src/data';
 
@@ -19,5 +20,6 @@ export function appRoutes(services: AppServices) {
     '(tabs)/account': Account,
     'jobs/_layout': JobsLayout,
     'jobs/[id]/index': Job,
+    'jobs/[id]/complete': Complete,
   };
 }

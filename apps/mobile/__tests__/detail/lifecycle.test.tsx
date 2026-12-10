@@ -2,6 +2,7 @@
 import { uid, WO } from '@insmartfix/contracts/mocks';
 import { createFakeClock } from '@insmartfix/core/testing';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { AccessibilityInfo } from 'react-native';
 import { DETAIL_COPY } from '../../app/jobs/[id]';
 import { UNDO_MS } from '../../src/detail/UndoBar';
 import { ergonomicsViolations } from '../helpers/ergo';
@@ -73,6 +74,18 @@ describe('lifecycle (M5-T7)', () => {
     expect(screen.getByTestId('lifecycle-tracker')).toHaveAccessibleName(
       /Accepted, not yet en route/,
     );
+  });
+
+  it('T-LIFE-2 the Undo bar is announced exactly once (iOS has no live region)', async () => {
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    announce.mockClear(); // RN's jest setup shares one mock across tests
+    await openJob(WO.accepted);
+    await fireEvent.press(primary());
+    await fireEvent.press(await screen.findByTestId('lifecycle-confirm-button'));
+    await screen.findByTestId('undo-bar');
+    const mine = announce.mock.calls.filter(([m]) => /Marked en route.*Undo/.test(m));
+    expect(mine).toHaveLength(1);
+    announce.mockRestore();
   });
 
   it('T-LIFE-2 the Undo affordance disappears after 10 s', async () => {

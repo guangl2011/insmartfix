@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import { useSession } from '@/src/auth';
 import { countUnsentDrafts, signOut } from '@/src/account/signOut';
+import { getDraftStore } from '@/src/completion/useCompletionDraft';
 import { useServices } from '@/src/data';
 import { TopBar } from '@/src/shell';
 import { AppText, Button, Sheet, StatusChip, Toast } from '@/src/ui';
@@ -24,7 +25,8 @@ export const ACCOUNT_COPY = {
 export default function AccountScreen() {
   const theme = useTheme();
   const { user, api, clearLocalSession, setSignedOutNotice } = useSession();
-  const { storage, config } = useServices();
+  const services = useServices();
+  const { storage, config } = services;
   const [confirming, setConfirming] = useState(false);
   // null = still counting; 'unknown' = the count failed (never treated as zero).
   const [unsent, setUnsent] = useState<number | 'unknown' | null>(null);
@@ -51,7 +53,14 @@ export default function AccountScreen() {
   const confirm = async () => {
     if (!user || unsent === null) return;
     setBusy(true);
-    const r = await signOut({ api, storage, userId: user.user_id, clearLocalSession });
+    const r = await signOut({
+      api,
+      storage,
+      userId: user.user_id,
+      clearLocalSession,
+      // Drop pending autosaves of the live draft store so none is written back after the wipe.
+      wipeLive: () => getDraftStore(services).clearAllForUser(user.user_id),
+    });
     setBusy(false);
     close();
     // The route guard returns to /login; the notice is shown there (it outlives this screen).

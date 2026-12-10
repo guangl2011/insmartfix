@@ -1,4 +1,4 @@
-/** En route → Arrived → Complete (design §6.5). The current stage is a brand chip; never a status color. */
+/** En route → Arrived → Complete (design §6.5). No chip and no color: a glyph and weight mark the current step (one teal per view, NFR-4). */
 import { StyleSheet, View } from 'react-native';
 import { AppText } from '../ui';
 import type { LifecycleStage } from './lifecycle';
