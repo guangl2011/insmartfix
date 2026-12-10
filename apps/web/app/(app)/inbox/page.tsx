@@ -7,7 +7,7 @@ export default function InboxPage() {
     <>
       <TopBar title="Inbox" />
       <main className="flex flex-col gap-4 p-4">
-        <EmptyState message="No open offers right now. New jobs show up here." />
+        <EmptyState message="No open offers right now. We'll show new dispatch here the moment it arrives." />
       </main>
     </>
   );

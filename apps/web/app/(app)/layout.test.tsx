@@ -32,6 +32,8 @@ describe('(app) layout', () => {
     render(await AppLayout({ children: <p>page</p> }));
     expect(screen.getByTestId('session-error')).toHaveTextContent("Couldn't load your account");
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByRole('main')).toContainElement(screen.getByTestId('session-error'));
+    expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
     expect(screen.queryByText('page')).not.toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
   });

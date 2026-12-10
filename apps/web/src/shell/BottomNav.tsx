@@ -28,7 +28,9 @@ export function BottomNav() {
                 aria-current={current ? 'page' : undefined}
                 className={cx(
                   ITEM,
-                  current ? 'border-brand text-brand-text' : 'border-transparent text-secondary',
+                  current
+                    ? 'border-brand text-brand-text underline decoration-2 underline-offset-8'
+                    : 'border-transparent text-secondary no-underline',
                   focusRing,
                 )}
               >

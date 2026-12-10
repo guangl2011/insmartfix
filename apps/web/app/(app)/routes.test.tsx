@@ -22,6 +22,15 @@ describe('T-NAV-1: routes resolve', () => {
     expect(await axeViolations(container)).toEqual([]);
   });
 
+  it('the inbox empty state uses the design copy (D§6.2)', () => {
+    render(<InboxPage />);
+    expect(
+      screen.getByText(
+        "No open offers right now. We'll show new dispatch here the moment it arrives.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('/login renders', async () => {
     const { container } = render(<LoginPage />);
     expect(screen.getByRole('heading', { level: 1, name: 'InsmartFix' })).toBeInTheDocument();

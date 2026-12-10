@@ -79,6 +79,12 @@ describe('T-NAV-1: bottom nav (FR-9.1)', () => {
     expect(document.querySelectorAll('.border-brand')).toHaveLength(1);
   });
 
+  it('WCAG 1.4.1: the current item has a non-color cue (underline) and the others do not', () => {
+    renderNav();
+    expect(screen.getByRole('link', { name: 'Inbox' })).toHaveClass('underline');
+    expect(screen.getByRole('link', { name: 'Account' })).not.toHaveClass('underline');
+  });
+
   it('keeps Inbox current on a job detail and Account current on /account', () => {
     expect(isActive('/inbox', '/jobs/abc')).toBe(true);
     expect(isActive('/account', '/jobs/abc')).toBe(false);
@@ -165,6 +171,17 @@ describe('ports hooks', () => {
 });
 
 describe('AppShell', () => {
+  it('offers a skip link to the content region', () => {
+    render(
+      <AppShell>
+        <main>content</main>
+      </AppShell>,
+    );
+    const skip = screen.getByRole('link', { name: 'Skip to content' });
+    expect(skip).toHaveAttribute('href', '#content');
+    expect(document.getElementById('content')).toContainElement(screen.getByText('content'));
+  });
+
   it('frames children between the offline banner and the nav, with axe clean', async () => {
     const { container } = render(
       <AppShell>
