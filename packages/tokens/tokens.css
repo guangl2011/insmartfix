@@ -75,6 +75,7 @@
   --border: #E2E8EC;
   --border-strong: #CBD5DC;
   --border-input: #738494;
+  --scrim: #000000;
   --text-primary: #0B1A24;
   --text-secondary: #54657A;
   --text-muted: #5C6D80;
@@ -111,6 +112,7 @@
     --border: #26333A;
     --border-strong: #33434B;
     --border-input: #68808A;
+    --scrim: #000000;
     --text-primary: #F1F5F7;
     --text-secondary: #9FB0B8;
     --text-muted: #8499A2;
@@ -147,6 +149,7 @@
   --border: #26333A;
   --border-strong: #33434B;
   --border-input: #68808A;
+  --scrim: #000000;
   --text-primary: #F1F5F7;
   --text-secondary: #9FB0B8;
   --text-muted: #8499A2;

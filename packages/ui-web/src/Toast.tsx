@@ -35,7 +35,7 @@ export function Toast({ message, onHide, durationMs = TOAST_MS, className }: Toa
       role="status"
       aria-live="polite"
       className={cx(
-        'pointer-events-none fixed inset-x-4 bottom-24 z-40 flex justify-center',
+        'pointer-events-none fixed inset-x-4 bottom-24 z-[60] flex justify-center',
         className,
       )}
     >

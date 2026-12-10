@@ -6,6 +6,7 @@ import { axeViolations } from './axe';
 describe('AcceptDeclineActions (FR-4.1)', () => {
   const base = {
     woId: 'w1',
+    assetName: 'RTU-04',
     accepting: false,
     disabled: false,
     onAccept: vi.fn(),
@@ -20,12 +21,18 @@ describe('AcceptDeclineActions (FR-4.1)', () => {
     expect(screen.getByTestId('offer-w1-decline')).toHaveAttribute('data-variant', 'quiet');
   });
 
+  it('names each button after its asset and keeps the visible text in the name', () => {
+    render(<AcceptDeclineActions {...base} primary />);
+    expect(screen.getByTestId('offer-w1-accept')).toHaveAccessibleName('Accept offer: RTU-04');
+    expect(screen.getByTestId('offer-w1-decline')).toHaveAccessibleName('Decline offer: RTU-04');
+  });
+
   it('shows Accepting…, is busy, and disables Decline while accepting', () => {
     render(<AcceptDeclineActions {...base} primary accepting />);
     const accept = screen.getByTestId('offer-w1-accept');
     expect(accept).toHaveTextContent('Accepting…');
     expect(accept).toHaveAttribute('aria-busy', 'true');
-    expect(accept).toHaveAccessibleName('Accepting');
+    expect(accept).toHaveAccessibleName('Accepting… offer: RTU-04');
     expect(screen.getByTestId('offer-w1-decline')).toBeDisabled();
   });
 
@@ -94,6 +101,25 @@ describe('T-DEC-1: DeclineSheet (FR-4.2)', () => {
     expect(screen.getByTestId('decline-skip')).toBeDisabled();
     await user.keyboard('{Escape}');
     expect(onDismiss).toHaveBeenCalled();
+  });
+
+  it('only the pressed button shows busy while declining', async () => {
+    const user = userEvent.setup();
+    const onDecline = vi.fn();
+    const { rerender } = render(
+      <DeclineSheet open busy={false} onDecline={onDecline} onDismiss={() => {}} />,
+    );
+    await user.click(screen.getByTestId('decline-skip'));
+    rerender(<DeclineSheet open busy onDecline={onDecline} onDismiss={() => {}} />);
+    expect(screen.getByTestId('decline-skip')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('decline-confirm')).not.toHaveAttribute('aria-busy');
+    expect(screen.getByTestId('decline-confirm')).toBeDisabled();
+  });
+
+  it('the scrim is a fixed token and the toast stacks above the sheet', async () => {
+    render(<DeclineSheet open busy={false} onDecline={() => {}} onDismiss={() => {}} />);
+    expect(screen.getByTestId('sheet-backdrop')).toHaveClass('bg-scrim');
+    expect(screen.getByTestId('sheet-backdrop')).not.toHaveClass('bg-text-primary');
   });
 
   it('is axe clean and the note is capped at 500 characters', async () => {

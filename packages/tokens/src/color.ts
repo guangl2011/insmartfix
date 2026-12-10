@@ -20,6 +20,8 @@ export const brand = {
  * §2a Neutral — the light register and the app dark theme (§7 dark block).
  * - `borderStrong` is decorative (dividers, card edges): below 3:1, never a control boundary.
  * - `borderInput` is the boundary of inputs and other controls: >= 3:1 on every surface (WCAG 1.4.11).
+ * - `scrim` is the modal backdrop: black in both modes (a theme-inverting color would turn it into a
+ *   light veil in dark mode); apply it with opacity (about 60%).
  * - `textMuted` is AA body text (>= 4.5:1 on every surface), the quietest text role.
  */
 export const neutral = {
@@ -30,6 +32,7 @@ export const neutral = {
     border: '#E2E8EC',
     borderStrong: '#CBD5DC',
     borderInput: '#738494',
+    scrim: '#000000',
     textPrimary: '#0B1A24',
     textSecondary: '#54657A',
     textMuted: '#5C6D80',
@@ -41,6 +44,7 @@ export const neutral = {
     border: '#26333A',
     borderStrong: '#33434B',
     borderInput: '#68808A',
+    scrim: '#000000',
     textPrimary: '#F1F5F7',
     textSecondary: '#9FB0B8',
     textMuted: '#8499A2',

@@ -5,7 +5,8 @@ import { axeViolations } from '../../test/axe';
 import { ShellProvider, type ShellPorts } from '../shell';
 import { EMPTY_OFFERS, InboxView } from './InboxView';
 
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }) }));
+const router = { push: vi.fn(), replace: vi.fn() };
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...p}>

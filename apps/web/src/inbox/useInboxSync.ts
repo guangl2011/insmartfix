@@ -19,13 +19,24 @@ import { useShellPorts } from '../shell';
 
 export type InboxController = InboxSync<OfferSummary, WorkOrderDetail>;
 export type DeclineResult =
-  { kind: 'declined' } | { kind: 'unavailable' } | { kind: 'offline' } | { kind: 'failed' };
+  | { kind: 'declined' }
+  | { kind: 'unavailable' }
+  | { kind: 'offline' }
+  | { kind: 'unauthorized' }
+  | { kind: 'failed' };
+
+/** The session is gone (401). The BFF already cleared the cookie; the screen goes to /login. */
+export class UnauthorizedError extends Error {
+  override readonly name = 'UnauthorizedError';
+}
 
 export interface InboxSyncDeps {
   /** Browser fetch to the same-origin BFF; tests inject one with an absolute base URL. */
   fetchImpl?: (request: Request) => Promise<Response>;
   /** `/api` origin; default `window.location.origin`. */
   origin?: string;
+  /** The session is gone (401): stop polling and send the user to sign in (FR-1.2). */
+  onUnauthorized?: () => void;
 }
 
 /**
@@ -34,8 +45,8 @@ export interface InboxSyncDeps {
  */
 export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}) {
   const ports = useShellPorts();
+  const onUnauthorized = deps.onUnauthorized;
   const [state, setState] = useState<InboxState<OfferSummary> | null>(null);
-
   const { controller, decline } = useMemo(() => {
     const origin =
       deps.origin ?? (typeof window === 'undefined' ? 'http://localhost' : window.location.origin);
@@ -46,6 +57,7 @@ export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}
     const controller: InboxController = createInboxSync<OfferSummary, WorkOrderDetail>({
       fetchSchedule: async () => {
         const res = await api.GET('/v1/me/schedule', { cache: 'no-store' });
+        if (res.response.status === 401) throw new UnauthorizedError();
         if (!res.data) throw new Error(`schedule ${res.response.status}`);
         return res.data as CoreSchedule<OfferSummary>;
       },
@@ -82,6 +94,7 @@ export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}
       } catch {
         return { kind: 'failed' };
       }
+      if (res.response.status === 401) return { kind: 'unauthorized' };
       if (res.response.ok) {
         void controller.refresh();
         return { kind: 'declined' };
@@ -94,18 +107,24 @@ export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}
       return { kind: 'failed' };
     };
     return { controller, decline };
-    // The controller lives as long as the ports do.
+    // The controller lives as long as the ports (and the stable router callback) do.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ports]);
 
   useEffect(() => {
-    const offState = controller.subscribe(setState);
+    const offState = controller.subscribe((next) => {
+      setState(next);
+      if (next.error instanceof UnauthorizedError) {
+        controller.stop();
+        onUnauthorized?.();
+      }
+    });
     controller.start();
     return () => {
       offState();
       controller.stop();
     };
-  }, [controller]);
+  }, [controller, onUnauthorized]);
 
   // Until the first successful poll, show what the server rendered (also the "last list" when the
   // very first poll fails); afterwards the controller's list, which survives later failures.

@@ -1,19 +1,15 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createServerClock, type ClockPort } from '@insmartfix/core';
+import { createServerClock, OFFER_UNAVAILABLE_TOAST, type ClockPort } from '@insmartfix/core';
 import type { OfferSummary, ScheduleResponse } from '@insmartfix/contracts';
 import { isValidIdempotencyKey } from '@insmartfix/contracts';
 import { ShellProvider, type ShellPorts } from '../shell';
-import {
-  ACCEPT_FAILED_TOAST,
-  InboxView,
-  LOAD_ERROR,
-  OFFER_UNAVAILABLE_TOAST,
-  OFFLINE_ACTION_TOAST,
-} from './InboxView';
+import { ACCEPT_FAILED_TOAST, InboxView, LOAD_ERROR, OFFLINE_ACTION_TOAST } from './InboxView';
 
 const push = vi.fn();
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+const replace = vi.fn();
+const router = { push, replace };
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...p}>
@@ -103,7 +99,7 @@ function world(opts: { online?: boolean; visible?: boolean } = {}) {
 }
 
 interface Api {
-  schedule: () => ScheduleResponse | 'fail';
+  schedule: () => ScheduleResponse | 'fail' | 'unauthorized';
   accept?: (woId: string, req: Request) => Response | Promise<Response>;
   decline?: (woId: string, req: Request, body: unknown) => Response;
 }
@@ -119,6 +115,8 @@ function setup(api: Api, w = world(), initial = sched([card('a', 4), card('b', 1
     if (path === '/api/v1/me/schedule') {
       calls.schedule += 1;
       const s = api.schedule();
+      if (s === 'unauthorized')
+        return Response.json({ error: { code: 'UNAUTHENTICATED', message: 'x' } }, { status: 401 });
       return s === 'fail'
         ? Response.json({ error: { code: 'INTERNAL', message: 'x' } }, { status: 503 })
         : Response.json(s);
@@ -149,7 +147,10 @@ const unavailable = () =>
     { status: 409 },
   );
 
-beforeEach(() => push.mockClear());
+beforeEach(() => {
+  push.mockClear();
+  replace.mockClear();
+});
 
 describe('T-INBOX-3: auto-refresh (FR-2.5)', () => {
   it('polls every 20 s and picks up a new offer', async () => {
@@ -314,6 +315,72 @@ describe('T-DEC-1: decline (FR-4.2)', () => {
     await user.click(await screen.findByTestId('decline-skip'));
     expect(await screen.findByText(OFFER_UNAVAILABLE_TOAST)).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
+describe('FR-4.2: a declined offer leaves at once and the sheet starts clean', () => {
+  it('removes the card on a 2xx before any refresh, even if a poll still lists it', async () => {
+    // The server keeps listing the offer (as a stale in-flight poll would).
+    const { user } = setup({ schedule: () => sched([card('a', 4), card('b', 12)]) });
+    await user.click(await screen.findByTestId('offer-a-decline'));
+    await user.click(await screen.findByTestId('decline-skip'));
+    await waitFor(() => expect(screen.queryByTestId('offer-a')).not.toBeInTheDocument());
+    expect(screen.getByTestId('offer-b')).toBeInTheDocument();
+  });
+
+  it('reopens with no chip or note left over from the last decline', async () => {
+    const { user } = setup({ schedule: () => sched([card('a', 4), card('b', 12)]) });
+    await user.click(await screen.findByTestId('offer-a-decline'));
+    await user.click(await screen.findByTestId('decline-reason-too_far'));
+    await user.type(screen.getByTestId('decline-note'), 'old note');
+    await user.click(screen.getByTestId('decline-confirm'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await user.click(screen.getByTestId('offer-b-decline'));
+    expect(await screen.findByTestId('decline-reason-too_far')).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByTestId('decline-note')).toHaveValue('');
+  });
+
+  it('a failed decline keeps the sheet open and the card in place', async () => {
+    const { user } = setup({
+      schedule: () => sched([card('a', 4)]),
+      decline: () => new Response(null, { status: 500 }),
+    });
+    await user.click(await screen.findByTestId('offer-a-decline'));
+    await user.click(await screen.findByTestId('decline-skip'));
+    expect(await screen.findByText("Couldn't decline this offer. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(screen.getByTestId('offer-a')).toBeInTheDocument();
+  });
+});
+
+describe('FR-1.2: a 401 signs the user out of the inbox', () => {
+  it('goes to /login and stops polling', async () => {
+    let n = 0;
+    const { w, calls } = setup({
+      schedule: () => {
+        n += 1;
+        return n === 1 ? sched([card('a', 4)]) : 'unauthorized';
+      },
+    });
+    await waitFor(() => expect(calls.schedule).toBe(1));
+    await w.advance(20_000);
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
+    const polled = calls.schedule;
+    await w.advance(120_000);
+    expect(calls.schedule).toBe(polled);
+  });
+});
+
+describe('accessible names (label in name)', () => {
+  it('each card has distinct Accept and Decline names that contain the visible text', async () => {
+    setup({ schedule: () => sched([card('a', 4), card('b', 12)]) });
+    const a = await screen.findByTestId('offer-a-accept');
+    expect(a).toHaveAccessibleName('Accept offer: RTU-a');
+    expect(screen.getByTestId('offer-b-accept')).toHaveAccessibleName('Accept offer: RTU-b');
+    expect(screen.getByTestId('offer-a-decline')).toHaveAccessibleName('Decline offer: RTU-a');
   });
 });
 

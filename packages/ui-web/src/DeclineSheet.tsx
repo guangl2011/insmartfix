@@ -33,6 +33,8 @@ export function DeclineSheet({ open, busy, onDismiss, onDecline }: DeclineSheetP
   const noteId = useId();
   const [reason, setReason] = useState<DeclineReason | null>(null);
   const [note, setNote] = useState('');
+  /** Which button was pressed, so only that one shows the spinner. */
+  const [pressed, setPressed] = useState<'skip' | 'decline' | null>(null);
   const dismiss = () => {
     setReason(null);
     setNote('');
@@ -40,8 +42,10 @@ export function DeclineSheet({ open, busy, onDismiss, onDecline }: DeclineSheetP
   };
   return (
     <Sheet open={open} title="Decline offer?" onDismiss={dismiss}>
-      <div role="group" aria-label="Reason (optional)" className="flex flex-col gap-2">
-        <p className="m-0 text-body text-secondary">Reason (optional)</p>
+      <div role="group" aria-labelledby={`${noteId}-reason`} className="flex flex-col gap-2">
+        <p id={`${noteId}-reason`} className="m-0 text-body text-secondary">
+          Reason (optional)
+        </p>
         <div className="flex flex-wrap gap-2">
           {DECLINE_REASONS.map((r) => {
             const selected = reason === r.value;
@@ -87,21 +91,27 @@ export function DeclineSheet({ open, busy, onDismiss, onDecline }: DeclineSheetP
           variant="quiet"
           data-testid="decline-skip"
           aria-label="Skip, decline without a reason"
+          busy={busy && pressed === 'skip'}
           disabled={busy}
-          onClick={() => onDecline({})}
+          onClick={() => {
+            setPressed('skip');
+            onDecline({});
+          }}
         >
           Skip
         </Button>
         <Button
           variant="secondary"
           data-testid="decline-confirm"
-          busy={busy}
-          onClick={() =>
+          busy={busy && pressed === 'decline'}
+          disabled={busy}
+          onClick={() => {
+            setPressed('decline');
             onDecline({
               ...(reason ? { reason } : {}),
               ...(note.trim() ? { note: note.trim() } : {}),
-            })
-          }
+            });
+          }}
         >
           Decline
         </Button>

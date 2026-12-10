@@ -209,6 +209,13 @@ describe('EmptyState / ErrorState / Skeleton / Banner', () => {
   });
 });
 
+describe('Toast stacking', () => {
+  it('sits above the Sheet (z-60 over z-50) so a failure shown while a sheet is open is visible', () => {
+    render(<Toast message="Couldn't decline this offer. Try again." onHide={() => {}} />);
+    expect(screen.getByTestId('toast').parentElement).toHaveClass('z-[60]');
+  });
+});
+
 describe('Toast', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());

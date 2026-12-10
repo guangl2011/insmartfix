@@ -1,8 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
-import { sortActive, sortOffers } from '@insmartfix/core';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { OFFER_UNAVAILABLE_TOAST, sortActive, sortOffers } from '@insmartfix/core';
 import type { OfferSummary, ScheduleResponse } from '@insmartfix/contracts';
 import {
   AcceptDeclineActions,
@@ -20,7 +20,6 @@ import { useInboxSync, type InboxSyncDeps } from './useInboxSync';
 export const EMPTY_OFFERS =
   "No open offers right now. We'll show new dispatch here the moment it arrives.";
 export const LOAD_ERROR = "Couldn't load your jobs";
-export const OFFER_UNAVAILABLE_TOAST = "This offer just expired — it's been reassigned";
 export const OFFLINE_ACTION_TOAST =
   'You need a connection to do that. Try again when you are back online.';
 export const ACCEPT_FAILED_TOAST = "Couldn't accept this offer. Try again.";
@@ -41,19 +40,27 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
   const router = useRouter();
   const { clock } = useShellPorts();
   const online = useOnline();
-  const inbox = useInboxSync(schedule, sync);
+  const toLogin = useCallback(() => router.replace('/login'), [router]);
+  const inbox = useInboxSync(schedule, { ...sync, onUnauthorized: toLogin });
 
   // Align the countdown with the server before the first paint of the cards (FR-2.4).
   useMemo(() => {
     if (typeof window !== 'undefined') clock.observe(schedule.server_time);
   }, [clock, schedule.server_time]);
 
-  const offers = useMemo(() => sortOffers<OfferSummary>(inbox.offers), [inbox.offers]);
+  // Offers declined on this device leave at once, whatever an in-flight poll still says (FR-4.2).
+  const [declined, setDeclined] = useState<ReadonlySet<string>>(new Set());
+  const offers = useMemo(
+    () => sortOffers<OfferSummary>(inbox.offers).filter((o) => !declined.has(o.wo_id)),
+    [inbox.offers, declined],
+  );
   const active = useMemo(() => sortActive<OfferSummary>(inbox.active), [inbox.active]);
   const voice = inbox.voice;
 
   const [toast, setToast] = useState<string | null>(null);
   const [accepting, setAccepting] = useState<string | null>(null);
+  // A ref, not state, so a fast double tap cannot start two accepts before React re-renders.
+  const acceptLock = useRef(false);
   const [declineFor, setDeclineFor] = useState<string | null>(null);
   const [declining, setDeclining] = useState(false);
 
@@ -68,13 +75,18 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
   );
 
   async function onAccept(woId: string) {
-    if (accepting) return;
+    if (acceptLock.current) return;
+    acceptLock.current = true;
     setAccepting(woId);
     const result = await inbox.controller.accept(woId);
+    acceptLock.current = false;
     setAccepting(null);
     if (result.kind === 'accepted') router.push(`/jobs/${woId}`);
     else if (result.kind === 'offline') setToast(OFFLINE_ACTION_TOAST);
-    else if (result.kind === 'failed') setToast(ACCEPT_FAILED_TOAST);
+    else if (result.kind === 'failed') {
+      if (result.status === 401) toLogin();
+      else setToast(ACCEPT_FAILED_TOAST);
+    }
     // 'unavailable': the controller already emitted the toast and refreshed.
   }
 
@@ -83,11 +95,15 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
     setDeclining(true);
     const result = await inbox.decline(declineFor, body);
     setDeclining(false);
-    if (result.kind === 'declined') setDeclineFor(null);
-    else if (result.kind === 'unavailable') {
+    if (result.kind === 'declined') {
+      setDeclined((prev) => new Set(prev).add(declineFor));
+      setDeclineFor(null);
+    } else if (result.kind === 'unavailable') {
+      setDeclined((prev) => new Set(prev).add(declineFor));
       setDeclineFor(null);
       setToast(OFFER_UNAVAILABLE_TOAST);
-    } else setToast(result.kind === 'offline' ? OFFLINE_ACTION_TOAST : DECLINE_FAILED_TOAST);
+    } else if (result.kind === 'unauthorized') toLogin();
+    else setToast(result.kind === 'offline' ? OFFLINE_ACTION_TOAST : DECLINE_FAILED_TOAST);
   }
 
   const readOnly = !online || accepting !== null;
@@ -128,6 +144,7 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
                 actions={
                   <AcceptDeclineActions
                     woId={o.wo_id}
+                    assetName={o.asset.name}
                     primary={i === 0}
                     accepting={accepting === o.wo_id}
                     disabled={readOnly}
@@ -174,6 +191,7 @@ export function InboxView({ schedule, sync }: InboxViewProps) {
       ) : null}
 
       <DeclineSheet
+        key={declineFor ?? 'closed'}
         open={declineFor !== null}
         busy={declining}
         onDismiss={() => setDeclineFor(null)}
