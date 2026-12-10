@@ -3,9 +3,16 @@
  * HealthScore and RiskBadge are the only status-color consumers (NFR-4, lint-enforced).
  * The Tailwind preset is `@insmartfix/ui-web/tailwind-preset`.
  */
+export { AcceptDeclineActions, type AcceptDeclineActionsProps } from './AcceptDeclineActions';
 export { Banner, type BannerProps } from './Banner';
 export { Button, type ButtonProps, type ButtonVariant } from './Button';
 export { cx, focusRing } from './cx';
+export {
+  DECLINE_REASONS,
+  DeclineSheet,
+  type DeclineReason,
+  type DeclineSheetProps,
+} from './DeclineSheet';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorState, type ErrorStateProps } from './ErrorState';
 export { HealthScore, type HealthScoreProps } from './HealthScore';
