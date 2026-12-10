@@ -1,0 +1,29 @@
+# T-WO-1 / T-WO-2 / T-WO-5 (D I): an offer opens to the decision summary, the packet sections and a
+# sticky bar with one primary action. Seeded RTU-04 offer; the mock build accepts any password.
+appId: ai.insmart.fix
+name: T-WO-1 detail shows the decision summary and packet
+tags:
+  - T-WO-1
+  - T-WO-2
+  - T-WO-5
+---
+- runFlow: subflows/login.yaml
+- tapOn: 'Compressor tripping breaker'
+- extendedWaitUntil:
+    visible: 'Decision summary'
+    timeout: 20000
+- assertVisible: 'Probable cause'
+- assertVisible: 'Recommended action'
+- assertVisible:
+    text: '.*Based on 3 recent events.*'
+- tapOn:
+    text: '.*Based on 3 recent events.*'
+- assertVisible: 'Compressor short-cycling.*'
+- scrollUntilVisible:
+    element: 'Predicted parts'
+- assertVisible: 'Recent maintenance'
+- assertVisible: 'Active insights'
+# The sticky bar stays on screen while scrolling, with the one primary.
+- assertVisible: 'Accept'
+- assertVisible: 'Decline'
+- takeScreenshot: T-WO-1-detail

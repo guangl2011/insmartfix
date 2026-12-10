@@ -1,0 +1,16 @@
+# T-WO-3 (D I): AHU-NEW-01 has no history, so the detail shows the honest no-history panel and no
+# decision summary. Exact copy from design 6.3.
+appId: ai.insmart.fix
+name: T-WO-3 no-packet fallback
+tags:
+  - T-WO-3
+---
+- runFlow: subflows/login.yaml
+- tapOn: 'Rattling noise from supply fan'
+- extendedWaitUntil:
+    visible: '.*No history on this asset yet.*'
+    timeout: 20000
+- assertVisible: '.*this job will start building the asset.s record.*'
+- assertNotVisible: 'Decision summary'
+- assertNotVisible: 'Probable cause'
+- takeScreenshot: T-WO-3-no-history
