@@ -100,7 +100,7 @@ function world(opts: { online?: boolean; visible?: boolean } = {}) {
 
 interface Api {
   schedule: () => ScheduleResponse | 'fail';
-  accept?: (woId: string, req: Request) => Response;
+  accept?: (woId: string, req: Request) => Response | Promise<Response>;
   decline?: (woId: string, req: Request, body: unknown) => Response;
 }
 
@@ -122,7 +122,7 @@ function setup(api: Api, w = world(), initial = sched([card('a', 4), card('b', 1
     const woId = path.split('/').pop()!;
     if (path.startsWith('/api/v1/me/accept/')) {
       calls.accept.push(req.clone());
-      return api.accept?.(woId, req) ?? Response.json({ wo_id: woId });
+      return (await api.accept?.(woId, req)) ?? Response.json({ wo_id: woId });
     }
     if (path.startsWith('/api/v1/me/decline/')) {
       const body = await req.clone().json();
@@ -198,38 +198,33 @@ describe('T-INBOX-4: a failed refresh keeps the last list (FR-2.5, FR-2.7)', () 
 });
 
 describe('Accept (FR-4.1) and the stale-offer race (T-INBOX-5, FR-2.6)', () => {
-  it('shows Accepting…, sends one valid Idempotency-Key, then opens the job', async () => {
-    let release!: () => void;
-    const gate = new Promise<void>((r) => (release = r));
-    const { user, calls } = setup({
-      schedule: () => sched([card('a', 4), card('b', 12)]),
-      accept: () => new Response(null),
-    });
-    // Replace the accept answer with a delayed one.
-    void gate;
+  it('sends one valid Idempotency-Key to the me route, then opens the job', async () => {
+    const { user, calls } = setup({ schedule: () => sched([card('a', 4), card('b', 12)]) });
     await user.click(await screen.findByTestId('offer-a-accept'));
-    release();
     await waitFor(() => expect(push).toHaveBeenCalledWith('/jobs/a'));
     expect(calls.accept).toHaveLength(1);
     expect(isValidIdempotencyKey(calls.accept[0]!.headers.get('idempotency-key')!)).toBe(true);
     expect(new URL(calls.accept[0]!.url).pathname).toBe('/api/v1/me/accept/a');
   });
 
-  it('disables every action and labels the tapped button while accepting', async () => {
+  it('shows Accepting… and disables the other actions until the server answers', async () => {
     let release!: () => void;
-    const hold = new Promise<void>((r) => (release = r));
-    const setupHeld = setup({
+    const held = new Promise<void>((r) => (release = r));
+    const { user } = setup({
       schedule: () => sched([card('a', 4), card('b', 12)]),
-      accept: () => Response.json({ wo_id: 'a' }),
+      accept: async () => {
+        await held;
+        return Response.json({ wo_id: 'a' });
+      },
     });
-    void hold;
-    void release;
-    // Verified through the busy attribute right after the click, before the response resolves.
     const button = await screen.findByTestId('offer-a-accept');
-    const click = setupHeld.user.click(button);
-    await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
+    await user.click(button);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(button).toHaveTextContent('Accepting…');
     expect(screen.getByTestId('offer-b-accept')).toBeDisabled();
-    await click;
+    expect(screen.getByTestId('offer-a-decline')).toBeDisabled();
+    release();
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/jobs/a'));
   });
 
   it('409 OFFER_UNAVAILABLE shows the toast and the card leaves on the refresh', async () => {
@@ -301,7 +296,7 @@ describe('T-DEC-1: decline (FR-4.2)', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await user.click(screen.getByTestId('offer-a-decline'));
-    await user.click(await screen.findByRole('button', { name: 'Close' }));
+    await user.click(within(await screen.findByRole('dialog')).getByText('Close'));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(calls.decline).toHaveLength(0);
   });
