@@ -25,6 +25,7 @@ export function OfferActions({
     <View style={styles.row}>
       <Button
         label="Decline"
+        variant="quiet"
         testID={`offer-${woId}-decline`}
         disabled={disabled || accepting}
         onPress={() => onDecline(woId)}

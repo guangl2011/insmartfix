@@ -46,13 +46,14 @@ export function DeclineSheet({ visible, busy, onDismiss, onDecline }: DeclineShe
               style={[
                 styles.chip,
                 {
-                  borderColor: selected ? c.brandText : c.textMuted,
+                  borderColor: selected ? c.textPrimary : c.textMuted,
                   borderWidth: selected ? 2 : 1,
                   backgroundColor: selected ? c.surface1 : c.surface2,
                 },
               ]}
             >
-              <AppText variant="bodyStrong" tone={selected ? 'brand' : 'primary'}>
+              <AppText variant="bodyStrong">
+                {selected ? '✓ ' : ''}
                 {r.label}
               </AppText>
             </Pressable>

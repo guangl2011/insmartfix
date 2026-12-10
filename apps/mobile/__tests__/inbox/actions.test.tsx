@@ -53,6 +53,16 @@ describe('inbox actions (M5-T5)', () => {
     await waitFor(() => expect(screen.queryByTestId(`offer-${WO.ahu4m}`)).toBeNull());
   });
 
+  it('T-DEC-1 the selected reason chip is neutral, checked and exposed as selected', async () => {
+    await openInbox();
+    await fireEvent.press(screen.getByTestId(`offer-${WO.ahu4m}-decline`));
+    const chip = await screen.findByTestId('decline-reason-no_capacity');
+    expect(chip).not.toBeSelected();
+    await fireEvent.press(chip);
+    expect(screen.getByTestId('decline-reason-no_capacity')).toBeSelected();
+    expect(screen.getByText('✓ No capacity')).toBeOnTheScreen();
+  });
+
   it('T-DEC-1 Skip declines in one tap with no reason', async () => {
     const t = await openInbox();
     await fireEvent.press(screen.getByTestId(`offer-${WO.ahu4m}-decline`));

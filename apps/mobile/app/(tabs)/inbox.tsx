@@ -12,7 +12,8 @@ export const INBOX_COPY = {
   emptyOffers: "No open offers right now. We'll show new dispatch here the moment it arrives.",
   loadFailed: "Couldn't load your jobs",
   offline: "You're offline — showing your last update",
-  actionFailed: "Couldn't complete that. Please try again.",
+  actionFailed: "Couldn't save that. Try again.",
+  actionOffline: "You're offline. Try again when you're back online.",
 } as const;
 
 /** Offer Inbox (design §6.2): Offers (soonest deadline first), then Active jobs (latest first). */
@@ -41,6 +42,7 @@ export default function InboxScreen() {
     setAccepting(null);
     if (r.kind === 'accepted') open(woId);
     else if (r.kind === 'failed') setToast(INBOX_COPY.actionFailed);
+    else if (r.kind === 'offline') setToast(INBOX_COPY.actionOffline);
   };
   const submitDecline = async (body: { reason?: DeclineReason; note?: string }) => {
     if (!declining) return;
@@ -49,7 +51,8 @@ export default function InboxScreen() {
     setDeclineBusy(false);
     setDeclining(null);
     if (r.kind === 'unavailable') setToast(OFFER_UNAVAILABLE_TOAST);
-    else if (r.kind === 'failed' || r.kind === 'offline') setToast(INBOX_COPY.actionFailed);
+    else if (r.kind === 'failed') setToast(INBOX_COPY.actionFailed);
+    else if (r.kind === 'offline') setToast(INBOX_COPY.actionOffline);
   };
 
   // Returning to the tab refetches (FR-2.5); the first focus is covered by the initial load.
