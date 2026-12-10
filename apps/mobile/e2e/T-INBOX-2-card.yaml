@@ -1,0 +1,15 @@
+# T-INBOX-2 (D I): OfferCard anatomy — asset · site, symptom, teaser + match, countdown, risk line.
+appId: ai.insmart.fix
+name: T-INBOX-2 offer card anatomy
+tags:
+  - T-INBOX-2
+  - T-A11Y-2
+---
+- runFlow: subflows/login.yaml
+- assertVisible: 'Not cooling; tenants on 32 report 81°F'
+- assertVisible: 'Likely: Compressor contactor.*91% match'
+- assertVisible: '.*m left'
+- assertVisible:
+    text: 'High risk'
+- assertVisible: 'Health 44'
+- takeScreenshot: T-INBOX-2-card
