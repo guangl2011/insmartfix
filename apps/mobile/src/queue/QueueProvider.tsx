@@ -87,7 +87,16 @@ export function QueueProvider({ children }: { children: ReactNode }) {
     };
   }, [api, services, userId]);
 
-  useEffect(() => value?.start(), [value]);
+  useEffect(() => {
+    if (!value) return;
+    const stop = value.start();
+    return () => {
+      stop();
+      // The session changed (or the provider unmounted): this user's queue must never send again,
+      // in particular not under the NEXT user's token. `pause` disposes it for good.
+      void value.pause();
+    };
+  }, [value]);
 
   return <QueueContext.Provider value={value}>{children}</QueueContext.Provider>;
 }

@@ -3,7 +3,6 @@ import { createFakeClock } from '@insmartfix/core/testing';
 import { WO } from '@insmartfix/contracts/mocks';
 import { act, fireEvent, renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import { AccessibilityInfo, Linking } from 'react-native';
-import { COMPLETE_COPY } from '../../app/jobs/[id]/complete';
 import { appRoutes } from '../helpers/router';
 import {
   createTestServices,
@@ -138,6 +137,17 @@ describe('photos (M5-T9 review)', () => {
     await waitFor(() => expect(t.photos.files.size).toBe(0)); // and the local copy removed
     await submit();
     await screen.findByTestId('complete-success');
-    expect(COMPLETE_COPY.preparing).toBeTruthy();
+  });
+
+  it('an offline Retry lands back in queued, not in "Couldn\'t submit"', async () => {
+    const t = await openForm();
+    await fillValid();
+    t.connectivity.set(false);
+    await submit();
+    await screen.findByTestId('complete-queued');
+    await fireEvent.press(screen.getByTestId('complete-queued-retry'));
+    await screen.findByTestId('complete-queued');
+    expect(screen.queryByTestId('complete-failed')).toBeNull();
+    expect(screen.getByTestId('primary-action')).toHaveAccessibleName('Retry submit');
   });
 });

@@ -39,7 +39,8 @@ export const COMPLETE_COPY = {
   authRequired: 'Sign in to send your saved report.',
   success: (asset: string) => `Logged. This updates ${asset}'s record and the system's prediction.`,
   photoFailed: "Couldn't add that photo. Try again.",
-  preparing: 'Preparing photo…',
+  resend: 'Already submitted. Retrying the saved report; later edits will not be sent.',
+  settingsFailed: "Couldn't open Settings. Open it from your phone's home screen.",
   denied: {
     camera: 'Camera access is off. Turn it on in Settings.',
     library: 'Photo library access is off. Turn it on in Settings.',
@@ -102,6 +103,21 @@ export default function CompleteScreen() {
     [q, id],
   );
 
+  /** Where the flow lands after a send attempt (shared by Submit and Retry). */
+  const settle = (left: { status: string; lastError?: unknown } | undefined, prev: Phase): Phase =>
+    prev === 'done'
+      ? prev
+      : !left
+        ? 'done'
+        : left.status === 'dead' || (left.lastError && services.connectivity.isOnline())
+          ? // After an auth round-trip an unsuccessful retry keeps the sign-in message.
+            prev === 'auth'
+            ? 'auth'
+            : 'failed'
+          : prev === 'auth'
+            ? 'auth'
+            : 'queued';
+
   const submit = async () => {
     if (!draft || !q || phase === 'submitting') return;
     setShowErrors(true);
@@ -119,19 +135,12 @@ export default function CompleteScreen() {
     await q.queue.enqueueCompletion(id, report, draft.photos);
     await q.queue.flush();
     const left = (await q.queue.list()).find((i) => i.kind === 'complete' && i.woId === id);
-    setPhase((p) =>
-      p === 'done'
-        ? p
-        : !left
-          ? 'done'
-          : left.status === 'dead' || (left.lastError && services.connectivity.isOnline())
-            ? 'failed'
-            : 'queued',
-    );
+    setPhase((p) => settle(left, p === 'submitting' ? 'editing' : p));
   };
 
   const retrySubmit = async () => {
     if (!q || phase === 'submitting') return;
+    const prevPhase = phase;
     setPhase('submitting');
     const mine = (await q.queue.list()).filter((i) => i.woId === id);
     // A dead photo (e.g. 413/415) blocks the completion behind it: retry it too. `retry` skips
@@ -142,7 +151,7 @@ export default function CompleteScreen() {
     if (left) await q.queue.retry(left.id);
     else await q.queue.flush();
     const again = (await q.queue.list()).find((i) => i.kind === 'complete' && i.woId === id);
-    setPhase((p) => (p === 'done' ? p : !again ? 'done' : 'failed'));
+    setPhase((p) => (p === 'done' ? p : settle(again, prevPhase)));
   };
 
   const onAddPhoto = async (source: 'camera' | 'library') => {
@@ -150,7 +159,6 @@ export default function CompleteScreen() {
     if (draft.photos.length >= COMPLETION_LIMITS.photosMax) return;
     setBusyPhoto(true);
     setDenied(null);
-    AccessibilityInfo.announceForAccessibility?.(COMPLETE_COPY.preparing);
     try {
       const photo = await addPhoto(services.photos, source, user.user_id);
       if (photo === 'denied') setDenied(source);
@@ -170,6 +178,13 @@ export default function CompleteScreen() {
     if (!draft) return;
     update({ photos: draft.photos.filter((p) => p.local_id !== localId) });
     void services.photos.remove(localId).catch(() => {});
+    // An upload still queued for this file would fail (the file is gone) and block the
+    // completion behind it: drop it from the queue.
+    void q?.queue.list().then(async (items) => {
+      for (const i of items)
+        if (i.kind === 'photo_upload' && i.woId === id && i.localId === localId)
+          await q.queue.discard(i.id);
+    });
   };
 
   return (
@@ -210,7 +225,7 @@ export default function CompleteScreen() {
         </View>
       ) : phase === 'auth' ? (
         <Banner testID="complete-auth" message={COMPLETE_COPY.authRequired} />
-      ) : view.status === 'ready' && view.offline ? (
+      ) : view.status === 'ready' && view.offline && phase !== 'failed' ? (
         <Banner message="You're offline. Your entries are saved on this device." />
       ) : null}
       {phase === 'done' ? (
@@ -278,6 +293,12 @@ export default function CompleteScreen() {
             <AppText tone="secondary" testID="draft-saved-line">
               {COMPLETE_COPY.saved}
             </AppText>
+            {phase === 'queued' || phase === 'failed' || phase === 'auth' ? (
+              // After the first send the saved report is what gets retried; later edits are not sent.
+              <AppText tone="secondary" testID="complete-resend-note">
+                {COMPLETE_COPY.resend}
+              </AppText>
+            ) : null}
             <CompletionForm
               ref={form}
               scrollToY={(y) => scroll.current?.scrollTo({ y, animated: true })}
@@ -291,7 +312,8 @@ export default function CompleteScreen() {
               photos={{
                 busy: busyPhoto,
                 denied,
-                onOpenSettings: () => void Linking.openSettings(),
+                onOpenSettings: () =>
+                  void Linking.openSettings().catch(() => setToast(COMPLETE_COPY.settingsFailed)),
                 assetName: detail.asset.name,
                 onAdd: (src) => void onAddPhoto(src),
                 onRemove: onRemovePhoto,
@@ -312,6 +334,11 @@ export default function CompleteScreen() {
               variant="primary"
               label={phase === 'submitting' ? 'Submitting…' : 'Submit'}
               busy={phase === 'submitting'}
+              accessibilityLabel={
+                phase === 'failed' || phase === 'queued' || phase === 'auth'
+                  ? 'Retry submit'
+                  : undefined
+              }
               block
               // A completion that was already sent once must never be re-created: retry the queued item.
               onPress={() =>
