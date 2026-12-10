@@ -43,9 +43,16 @@ describe.each(MODES)('%s mode', (mode) => {
     expect(contrastRatio(c.onBrand, c.brandPressed)).toBeGreaterThanOrEqual(AA.text);
   });
 
-  it('text-muted is not a body-text role (below 4.5:1) — hints and disabled only', () => {
-    // Guards the documented restriction: if this ever passes AA, the restriction can be lifted.
-    expect(SURFACES.some((s) => contrastRatio(c.textMuted, c[s]) < AA.text)).toBe(true);
+  it.each(SURFACES)('textMuted is AA body text (4.5:1) on %s (WCAG 1.4.3)', (surface) => {
+    expect(contrastRatio(c.textMuted, c[surface])).toBeGreaterThanOrEqual(AA.text);
+  });
+
+  it.each(SURFACES)('borderInput is a >= 3:1 control boundary on %s (WCAG 1.4.11)', (surface) => {
+    expect(contrastRatio(c.borderInput, c[surface])).toBeGreaterThanOrEqual(AA.nonText);
+  });
+
+  it('borderStrong stays decorative (below 3:1), so controls must use borderInput', () => {
+    expect(SURFACES.every((s) => contrastRatio(c.borderStrong, c[s]) < AA.nonText)).toBe(true);
   });
 
   it.each(STATUS_BANDS)('status %s: pill text on fill is AA (4.5:1)', (band) => {

@@ -67,8 +67,9 @@ export const uiWebPreset = {
       full: '9999px',
     },
     extend: {
-      // Short text aliases: `text-primary`, `text-secondary`, `text-muted` (muted = disabled or
-      // decorative only: it is below 4.5:1). Teal text is `text-brand-text`, never `text-brand`.
+      // Short text aliases: `text-primary`, `text-secondary`, `text-muted` (the quietest role, still
+      // AA). Teal text is `text-brand-text`, never `text-brand`. Control boundaries use
+      // `border-border-input` (>= 3:1), never `border-border-strong` (decorative).
       textColor: {
         primary: 'var(--text-primary)',
         secondary: 'var(--text-secondary)',
