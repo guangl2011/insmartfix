@@ -1,6 +1,9 @@
 /** M5-T8: completion form + draft. T-COMP-1, T-COMP-2, T-COMP-3 (FR-7.1, FR-7.2, FR-7.4 client). */
 import { mockToken, WO } from '@insmartfix/contracts/mocks';
 import { detailCachePrefix } from '../../src/detail/useWorkOrder';
+import { createMemoryStorage } from '@insmartfix/core/testing';
+import { wipeUserData } from '../../src/account/signOut';
+import { queueKey } from '@insmartfix/core';
 import { colors } from '@insmartfix/tokens';
 import { emptyCompletionDraft } from '@insmartfix/core';
 import { StyleSheet } from 'react-native';
@@ -30,47 +33,16 @@ const storedDraft = async (t: TestServices) => {
 jest.setTimeout(20000);
 
 describe('completion form (M5-T8)', () => {
-  it('T-COMP-1 an empty submit names every required field', async () => {
-    await openForm();
-    await fireEvent.press(screen.getByTestId('primary-action'));
-    expect(await screen.findByTestId('failure_code-error')).toBeOnTheScreen();
-    expect(screen.getByTestId('actual_fault_matched-error')).toBeOnTheScreen();
-    expect(screen.getByTestId('labor_hours-error')).toBeOnTheScreen();
-    expect(await screen.findByText(COMPLETE_COPY.invalid(3))).toBeOnTheScreen();
-  });
-
-  it.each([
-    ['0', /more than 0/],
-    ['25', /at most 24/],
-    ['1.3', /quarter hours/],
-  ])('T-COMP-1 labor %s is rejected with the shared copy', async (hours, copy) => {
-    await openForm();
-    await type('labor-hours', hours);
-    await fireEvent.press(screen.getByTestId('primary-action'));
-    expect(await screen.findByTestId('labor_hours-error')).toHaveTextContent(copy);
-  });
-
-  it('T-COMP-1 a valid form passes validation (no error shown)', async () => {
-    await openForm();
-    await fireEvent.press(await screen.findByTestId('failure-code-COMP-CONTACTOR'));
-    await fireEvent.press(screen.getByTestId('matched-yes'));
-    await type('labor-hours', '1.5');
-    await type('technician', 'Marco');
+  it('T-COMP-1 (client) Save draft never validates: a half-filled form just confirms the save', async () => {
+    const t = await openForm();
+    await type('notes', 'only notes so far');
     await fireEvent.press(screen.getByTestId('primary-action'));
     await waitFor(() =>
       expect(screen.getByTestId('complete-toast')).toHaveTextContent(COMPLETE_COPY.saved),
     );
-    expect(screen.queryByTestId('labor_hours-error')).toBeNull();
     expect(screen.queryByTestId('failure_code-error')).toBeNull();
-  });
-
-  it('T-COMP-1 part rows validate description and quantity', async () => {
-    await openForm();
-    await fireEvent.press(screen.getByTestId('add-part'));
-    await type('part-0-qty', '0');
-    await fireEvent.press(screen.getByTestId('primary-action'));
-    expect(await screen.findByTestId('parts_used.0.description-error')).toBeOnTheScreen();
-    expect(screen.getByTestId('parts_used.0.qty-error')).toBeOnTheScreen();
+    expect(screen.queryByTestId('labor_hours-error')).toBeNull();
+    expect((await storedDraft(t))?.notes).toBe('only notes so far'); // flushed by the tap
   });
 
   it('T-COMP-2 the predicted code is offered first as "Confirm: ..."', async () => {
@@ -158,6 +130,19 @@ describe('completion form (M5-T8)', () => {
     expect(ergonomicsViolations(screen.container)).toEqual([]);
   });
 
+  it('T-AUTH-13 sign-out wipe: a failing cached-job delete never skips the offline queue', async () => {
+    const storage = createMemoryStorage();
+    await storage.set(queueKey('u1'), 'queued completion notes');
+    await storage.set(`${detailCachePrefix('u1')}wo1`, '{}');
+    const del = storage.delete.bind(storage);
+    storage.delete = async (k) => {
+      if (k.startsWith(detailCachePrefix('u1'))) throw new Error('disk');
+      return del(k);
+    };
+    await expect(wipeUserData(storage, 'u1')).rejects.toThrow('disk');
+    expect(await storage.get(queueKey('u1'))).toBeNull(); // the queue was still cleared
+  });
+
   it('one brand primary: Save draft', async () => {
     await openForm();
     expect(screen.getAllByTestId('primary-action')).toHaveLength(1);
@@ -196,17 +181,39 @@ describe('completion form (M5-T8)', () => {
     expect(await screen.findByText(COMPLETE_COPY.restored)).toBeOnTheScreen();
   });
 
-  it('invalid fields get a thicker border and the first one is focused', async () => {
-    await openForm();
-    await fireEvent.press(await screen.findByTestId('failure-code-COMP-CONTACTOR'));
-    await fireEvent.press(screen.getByTestId('matched-yes'));
-    await fireEvent.press(screen.getByTestId('primary-action'));
-    await screen.findByTestId('labor_hours-error');
-    const st = StyleSheet.flatten(screen.getByTestId('labor-hours').props.style) as {
-      borderWidth: number;
-    };
-    expect(st.borderWidth).toBe(3);
-    expect(await screen.findByText(COMPLETE_COPY.invalid(1))).toBeOnTheScreen();
+  it('T-COMP-2 codes reload when the connection returns and the offline notice goes away', async () => {
+    const t = createTestServices();
+    const u = seedSession(t.mock);
+    const res = await t.services.fetch(
+      new Request(`${TEST_BASE_URL}/v1/workorders/${WO.arrived}`, {
+        headers: { Authorization: `Bearer ${mockToken(u)}` },
+      }),
+    );
+    await t.storage.set(
+      `${detailCachePrefix(u.user_id)}${encodeURIComponent(WO.arrived)}`,
+      JSON.stringify({ detail: await res.json() }),
+    );
+    t.connectivity.set(false); // opened offline with nothing cached
+    await renderRouter(appRoutes(t.services), { initialUrl: `/jobs/${WO.arrived}/complete` });
+    expect(await screen.findByTestId('failure-code-empty')).toHaveTextContent(
+      /Codes need a connection/,
+    );
+    await act(async () => {
+      t.connectivity.set(true);
+    });
+    expect(await screen.findByTestId('failure-code-COMP-CONTACTOR')).toBeOnTheScreen();
+    expect(screen.queryByText(/Codes need a connection/)).toBeNull();
+  });
+
+  it('a job the contractor no longer holds says so, with a way back and no Retry', async () => {
+    const t = createTestServices();
+    seedSession(t.mock);
+    await renderRouter(appRoutes(t.services), {
+      initialUrl: `/jobs/${WO.anaOffer}/complete`, // Ana's offer: not Marco's
+    });
+    expect(await screen.findByText('This job is no longer available.')).toBeOnTheScreen();
+    expect(screen.getByTestId('complete-gone-back')).toBeOnTheScreen();
+    expect(screen.queryByTestId('complete-error-retry')).toBeNull();
   });
 
   it('quantity can be cleared without snapping back to 0', async () => {

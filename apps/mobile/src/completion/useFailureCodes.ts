@@ -1,6 +1,6 @@
 /** Failure codes for the asset's subtype (FR-7.1), cached so the picker works offline. */
 import type { FailureCode } from '@insmartfix/core';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSession } from '../auth';
 import { useServices } from '../data';
 
@@ -10,13 +10,20 @@ export function useFailureCodes(subtype: string | null | undefined) {
   const { api } = useSession();
   const { storage, connectivity } = useServices();
   const [codes, setCodes] = useState<FailureCode[]>([]);
+  const codesRef = useRef<FailureCode[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // Reactive: codes reload (and the offline notice goes away) when the connection returns.
+  const [online, setOnline] = useState(() => connectivity.isOnline());
+  useEffect(() => connectivity.subscribe(setOnline), [connectivity]);
 
   useEffect(() => {
     if (!subtype) return;
+    // Online with codes already loaded: nothing to do.
+    if (online && codesRef.current.length > 0) return;
     let live = true;
     const done = (c: FailureCode[]) => {
       if (live) {
+        codesRef.current = c;
         setCodes(c);
         setLoaded(true);
       }
@@ -29,7 +36,7 @@ export function useFailureCodes(subtype: string | null | undefined) {
         done([]);
       }
     };
-    if (!connectivity.isOnline()) {
+    if (!online) {
       void fromCache();
     } else {
       void api
@@ -46,7 +53,7 @@ export function useFailureCodes(subtype: string | null | undefined) {
     return () => {
       live = false;
     };
-  }, [api, storage, connectivity, subtype]);
+  }, [api, storage, subtype, online]);
 
-  return { codes, loaded };
+  return { codes, loaded, offline: !online };
 }
