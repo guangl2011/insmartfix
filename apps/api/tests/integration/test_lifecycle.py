@@ -268,3 +268,50 @@ def test_T_LIFE_3_event_time_never_precedes_an_earlier_committed_event(
     rows = _events(app_engine, wo)
     assert [r["stage"] for r in rows] == ["EN_ROUTE", "ARRIVED"]
     assert rows[1]["at"] > rows[0]["at"]
+
+
+@pytest.mark.parametrize(
+    "moved_to",
+    [
+        "UPDATE dispatch SET state = 'PENDING', current_contractor_id = :ana, "
+        "sla_deadline = now() + interval '5 min' WHERE wo_id = :w",
+        "UPDATE dispatch SET state = 'ESCALATED' WHERE wo_id = :w",
+    ],
+)
+def test_T_LIFE_5_in_flight_request_after_expiry_or_reassignment_cannot_write(
+    app_engine: Engine, moved_to: str
+) -> None:
+    """The gate passed before the lock; the WO then moved off Marco. The locked re-check refuses
+    and nothing is appended (M2-T3 security review, D10 H-2)."""
+    from datetime import UTC, datetime
+
+    from sqlalchemy.orm import Session
+
+    from app.contract.workorders import TransitionRequest
+    from app.core.errors import ApiError
+    from app.workorders.transition import transition
+
+    with app_engine.begin() as conn:
+        t = make_tenant(conn, ["marco", "ana"])
+        marco, ana = t.contractors["marco"], t.contractors["ana"]
+        wo = make_offer(
+            conn, t, [(marco, "ACCEPTED"), (ana, "QUEUED")], state="ACCEPTED", current=marco
+        )
+        conn.execute(
+            text(moved_to),
+            {"w": wo, "ana": ana.cid},
+        )
+    with Session(app_engine) as db:
+        with pytest.raises(ApiError) as exc:
+            transition(
+                db,
+                wo_id=wo,
+                actor_user_id=marco.user_id,
+                actor_contractor_id=marco.cid,
+                body=TransitionRequest.model_validate(EN_ROUTE),
+                idem=None,
+                now=datetime.now(UTC),
+            )
+        assert exc.value.status_code == 409
+        db.rollback()
+    assert _events(app_engine, wo) == []

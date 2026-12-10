@@ -39,6 +39,8 @@ from app.workorders.lifecycle import (
 )
 from app.workorders.lifecycle import _rows as as_rows
 
+# A completed WO stays bound so replays and the refusals below keep their answers.
+BOUND_STATES = frozenset({"ACCEPTED", "IN_PROGRESS", "COMPLETED"})
 LIFECYCLE_TYPES = ("ADVANCE", "CORRECTION")
 
 
@@ -51,6 +53,7 @@ def transition(
     *,
     wo_id: UUID,
     actor_user_id: UUID,
+    actor_contractor_id: UUID | None,
     body: TransitionRequest,
     idem: IdempotencyRequest | None,
     now: datetime,
@@ -59,6 +62,14 @@ def transition(
     dispatch = db.execute(
         select(Dispatch).where(Dispatch.wo_id == wo_id).with_for_update()
     ).scalar_one()
+    # The gate ran outside this lock. Re-assert the binding under it (D10 H-2, M2-T3 review): a
+    # request in flight when SLA expiry or reassignment moved the work order must not write.
+    if (
+        actor_contractor_id is None
+        or dispatch.current_contractor_id != actor_contractor_id
+        or dispatch.state not in BOUND_STATES
+    ):
+        raise _refused()
     if idem is not None and (stored := lookup(db, idem)) is not None:
         return stored.body
     wo = db.get(WorkOrder, wo_id)

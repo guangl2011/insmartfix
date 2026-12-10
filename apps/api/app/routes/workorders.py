@@ -82,6 +82,7 @@ def transition_workorder(
         db,
         wo_id=target.wo.wo_id,
         actor_user_id=target.principal.user_id,
+        actor_contractor_id=target.principal.contractor_id,
         body=body,
         idem=idem,
         now=at,
