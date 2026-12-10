@@ -19,15 +19,21 @@ class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
-_ALLOWED_CONTROL = frozenset("\n\t")
+_ALLOWED_CONTROL = frozenset("\n\r\t")
 
 
 def _has_control_char(value: str) -> bool:
-    return any(unicodedata.category(ch) == "Cc" and ch not in _ALLOWED_CONTROL for ch in value)
+    """Control characters other than newline, carriage return and tab (NUL included), and lone
+    surrogates (`Cs`), which Postgres or psycopg cannot store."""
+    return any(
+        unicodedata.category(ch) == "Cs"
+        or (unicodedata.category(ch) == "Cc" and ch not in _ALLOWED_CONTROL)
+        for ch in value
+    )
 
 
 class FreeTextRequestModel(RequestModel):
-    """A request body with free-text fields: control characters other than newline and tab (NUL
+    """A request body with free-text fields: control characters other than newline, CR and tab (NUL
     included, which Postgres rejects in text and JSONB) are a 422, never a 500."""
 
     @field_validator("*", mode="after")

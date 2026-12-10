@@ -4,16 +4,16 @@ from uuid import UUID
 
 from pydantic import Field
 
-from app.contract.common import RequestModel, ServerTimed
+from app.contract.common import FreeTextRequestModel, ServerTimed
 
 
-class DispatchCandidateIn(RequestModel):
+class DispatchCandidateIn(FreeTextRequestModel):
     contractor_id: UUID
     match_score: float = Field(ge=0, le=1)
     reason: str = Field(min_length=1, max_length=200)
 
 
-class DispatchCreateRequest(RequestModel):
+class DispatchCreateRequest(FreeTextRequestModel):
     asset_id: UUID
     symptom: str = Field(min_length=1, max_length=500)
     sla_minutes: int = Field(ge=1, le=1440)

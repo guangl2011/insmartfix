@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
-from app.contract.common import RequestModel, ServerTimed
+from app.contract.common import FreeTextRequestModel, ServerTimed
 
 
 class DispatchState(StrEnum):
@@ -99,7 +99,7 @@ class DeclineReason(StrEnum):
     OTHER = "other"
 
 
-class DeclineRequest(RequestModel):
+class DeclineRequest(FreeTextRequestModel):
     """Optional reason (FR-4.2); an empty body `{}` declines with no reason ("Skip")."""
 
     reason: DeclineReason | None = None

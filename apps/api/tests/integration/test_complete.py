@@ -1,6 +1,7 @@
 """Completion against Postgres: T-COMP-6, T-COMP-8, T-COMP-9, T-IDEM-1 (complete).
 FR-7.1 (server), FR-7.4, FR-7.5; D10 H-3, H-4, M-8, L-4."""
 
+import json
 import os
 import threading
 import uuid
@@ -78,7 +79,11 @@ def _post(
     headers = dict(who.auth)
     if key:
         headers["Idempotency-Key"] = key
-    return api.post(f"/v1/workorders/{wo}/complete", json=body, headers=headers)
+    # ASCII-escaped JSON on the wire, so a lone surrogate reaches the server as "\\ud800".
+    headers["Content-Type"] = "application/json"
+    return api.post(
+        f"/v1/workorders/{wo}/complete", content=json.dumps(body).encode("ascii"), headers=headers
+    )
 
 
 def _count(engine: Engine, table: str, wo: uuid.UUID, where: str = "TRUE") -> int:
@@ -307,7 +312,9 @@ def test_T_COMP_9_in_flight_completion_after_reassignment_cannot_write(
         {"notes": "bell\u0007"},
         {"parts_used": [{"description": "x\u0000y", "qty": 1}]},
         {"parts_used": [{"part_code": "P\u0000", "description": "fuse", "qty": 1}]},
-        {"failure_code": "T5-CONTACTOR\u0000"},
+        {"notes": "\ud800"},
+        {"technician_id": "x\udfff"},
+        {"parts_used": [{"description": "lone \ud83d surrogate", "qty": 1}]},
     ],
 )
 def test_T_COMP_9_control_characters_in_free_text_are_422_not_500(
@@ -325,7 +332,7 @@ def test_T_COMP_9_newlines_and_tabs_in_notes_are_kept(
     api: TestClient, t: Tenant, app_engine: Engine
 ) -> None:
     wo = _job(app_engine, t)
-    res = _post(api, wo, {**BODY, "notes": "line one\n\tline two"}, t.contractors["marco"])
+    res = _post(api, wo, {**BODY, "notes": "line one\r\n\tline two"}, t.contractors["marco"])
     assert res.status_code == 200, res.text
 
 
@@ -361,3 +368,28 @@ def test_T_COMP_9_outcome_is_stamped_after_the_latest_committed_event(
     assert [r.type for r in rows] == ["ADVANCE", "OUTCOME"]
     assert rows[1].at > rows[0].at
     assert created == rows[1].at
+
+
+def test_T_IDEM_1_completion_row_stores_the_scope_qualified_key(
+    api: TestClient, t: Tenant, app_engine: Engine
+) -> None:
+    from app.core.idempotency import canonical_hash, idempotency_request
+    from app.core.idempotency_store import scoped_event_key
+
+    m = t.contractors["marco"]
+    wo = _job(app_engine, t)
+    assert _post(api, wo, BODY, m).status_code == 200
+    idem = idempotency_request(
+        key=KEY,
+        user_id=m.user_id,
+        method="POST",
+        route_template="/v1/workorders/{wo}/complete",
+        target_id=wo,
+        request_hash=canonical_hash(CompletionReport.model_validate(BODY)),
+    )
+    assert idem is not None
+    with app_engine.connect() as conn:
+        stored = conn.execute(
+            text("SELECT idempotency_key FROM completion_reports WHERE wo_id = :w"), {"w": wo}
+        ).scalar_one()
+    assert stored == scoped_event_key(idem)
