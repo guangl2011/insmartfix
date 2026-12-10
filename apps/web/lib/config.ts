@@ -9,7 +9,7 @@ export interface ServerConfig {
   apiBaseUrl: string;
 }
 
-export function getServerConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
+export function getServerConfig(env: Partial<NodeJS.ProcessEnv> = process.env): ServerConfig {
   const raw = (env.DATA_SOURCE ?? 'live').trim().toLowerCase();
   if (raw !== 'mock' && raw !== 'live') {
     throw new Error(`DATA_SOURCE must be "mock" or "live", got "${raw}"`);

@@ -15,7 +15,13 @@ export default defineConfig({
     css: false,
     coverage: {
       provider: 'v8',
-      include: ['app/**/*.{ts,tsx}', 'components/**/*.{ts,tsx}', 'lib/**/*.{ts,tsx}'],
+      include: [
+        'app/**/*.{ts,tsx}',
+        'components/**/*.{ts,tsx}',
+        'lib/**/*.{ts,tsx}',
+        'src/**/*.{ts,tsx}',
+        'middleware.ts',
+      ],
       // The root layout is an <html>/<body> shell; it is exercised by the Playwright smoke instead.
       exclude: ['app/layout.tsx', '**/*.test.{ts,tsx}'],
       reporter: ['text-summary', 'json-summary', 'lcov'],

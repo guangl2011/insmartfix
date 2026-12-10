@@ -1,0 +1,215 @@
+/**
+ * Same-origin BFF handlers (FR-1.2, FR-1.4, NFR-6): login, logout and the allow-listed API proxy.
+ * They read the httpOnly session cookie, inject the bearer token, and never return it. The JWT
+ * therefore never reaches browser JS.
+ */
+import {
+  forwardHeaders,
+  FORWARD_RESPONSE_HEADERS,
+  isMutation,
+  isSameOriginMutation,
+  resolveProxyRequest,
+} from './proxy-policy';
+import {
+  clearedCookie,
+  readSessionToken,
+  serializeCookie,
+  sessionCookie,
+  sessionMaxAge,
+} from './session';
+import { getUpstream, type Upstream } from './upstream';
+
+/**
+ * The origin browsers use. Behind a TLS-terminating proxy the Next server sees an internal URL,
+ * so set `APP_ORIGIN` (e.g. https://app.insmartfix.example) there; otherwise the request's own
+ * origin is used (local, compose).
+ */
+function publicOrigin(request: Request, env: Partial<NodeJS.ProcessEnv> = process.env): string {
+  const configured = env.APP_ORIGIN?.trim().replace(/\/+$/, '');
+  return configured || new URL(request.url).origin;
+}
+
+export const MAX_BODY_BYTES = 11 * 1024 * 1024; // 10 MB photo + multipart overhead
+const MAX_LOGIN_BODY_BYTES = 4 * 1024;
+const UPSTREAM_TIMEOUT_MS = 15_000;
+
+export interface ProxyDeps {
+  upstream?: () => Promise<Upstream>;
+  now?: () => number;
+}
+
+const NO_STORE = { 'cache-control': 'no-store' };
+
+function envelope(status: number, code: string, message: string, headers: HeadersInit = {}) {
+  return Response.json(
+    { error: { code, message }, server_time: new Date().toISOString() },
+    { status, headers: { ...NO_STORE, ...headers } },
+  );
+}
+
+const unauthenticated = () =>
+  envelope(401, 'UNAUTHENTICATED', 'Sign in again', {
+    'set-cookie': serializeCookie(clearedCookie()),
+  });
+const forbiddenOrigin = () => envelope(403, 'FORBIDDEN', 'Cross-origin request refused');
+const unavailable = () => envelope(502, 'INTERNAL', 'The server is unreachable');
+
+function copyResponseHeaders(from: Headers): Headers {
+  const out = new Headers(NO_STORE);
+  for (const name of FORWARD_RESPONSE_HEADERS) {
+    const v = from.get(name);
+    if (v !== null) out.set(name, v);
+  }
+  return out;
+}
+
+/**
+ * Read a request body up to `max` bytes. A bad or oversized Content-Length is refused up front,
+ * and a chunked body is counted as it streams, so a huge upload is never fully buffered.
+ */
+export async function readLimited(
+  request: Request,
+  max: number,
+): Promise<Uint8Array | 'too-large' | 'invalid'> {
+  const header = request.headers.get('content-length');
+  if (header !== null) {
+    if (!/^\d+$/.test(header)) return 'invalid';
+    if (Number(header) > max) return 'too-large';
+  }
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel();
+      return 'too-large';
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
+/** `/api/v1/**`: allow-listed, token-injecting proxy to the API. */
+export async function handleProxy(request: Request, deps: ProxyDeps = {}): Promise<Response> {
+  const url = new URL(request.url);
+  const method = request.method.toUpperCase();
+  const resolved = resolveProxyRequest(method, url.pathname, url.search);
+  if (!resolved.ok) return envelope(resolved.status, resolved.code, 'Not available');
+
+  if (isMutation(method) && !isSameOriginMutation(request.headers, publicOrigin(request)))
+    return forbiddenOrigin();
+
+  const token = readSessionToken(request.headers.get('cookie'));
+  if (!token) return unauthenticated();
+
+  let body: Uint8Array | undefined;
+  if (method === 'POST') {
+    const read = await readLimited(request, MAX_BODY_BYTES);
+    if (read === 'too-large') return envelope(413, 'PAYLOAD_TOO_LARGE', 'Too large');
+    if (read === 'invalid') return envelope(400, 'VALIDATION_ERROR', 'Bad request');
+    body = read;
+  }
+
+  try {
+    const upstream = await (deps.upstream ?? getUpstream)();
+    const res = await upstream.fetch(
+      `${upstream.baseUrl}${resolved.upstreamPath}${resolved.search}`,
+      {
+        method,
+        headers: forwardHeaders(request.headers, token),
+        body: body as BodyInit | undefined,
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      },
+    );
+    const headers = copyResponseHeaders(res.headers);
+    // The API says this token is no good (expired, revoked): drop the cookie so the next
+    // navigation goes to /login instead of looping.
+    if (res.status === 401) headers.append('set-cookie', serializeCookie(clearedCookie()));
+    return new Response(res.status === 204 ? null : res.body, { status: res.status, headers });
+  } catch {
+    return unavailable();
+  }
+}
+
+/** `POST /api/auth/login`: exchange credentials for the cookie; the token is never in the body. */
+export async function handleLogin(request: Request, deps: ProxyDeps = {}): Promise<Response> {
+  if (!isSameOriginMutation(request.headers, publicOrigin(request))) return forbiddenOrigin();
+
+  let creds: { email?: unknown; password?: unknown };
+  const raw = await readLimited(request, MAX_LOGIN_BODY_BYTES);
+  if (raw === 'too-large') return envelope(413, 'PAYLOAD_TOO_LARGE', 'Too large');
+  try {
+    if (raw === 'invalid') throw new Error('bad length');
+    creds = JSON.parse(new TextDecoder().decode(raw)) as typeof creds;
+  } catch {
+    return envelope(422, 'VALIDATION_ERROR', 'Email and password are required');
+  }
+  if (typeof creds.email !== 'string' || typeof creds.password !== 'string')
+    return envelope(422, 'VALIDATION_ERROR', 'Email and password are required');
+
+  try {
+    const upstream = await (deps.upstream ?? getUpstream)();
+    const res = await upstream.fetch(`${upstream.baseUrl}/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ email: creds.email, password: creds.password }),
+      redirect: 'manual',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      // 401 INVALID_CREDENTIALS and 429 RATE_LIMITED pass through unchanged (T-AUTH-2).
+      return new Response(res.body, {
+        status: res.status,
+        headers: copyResponseHeaders(res.headers),
+      });
+    }
+    const data = (await res.json()) as {
+      access_token: string;
+      expires_at?: string;
+      user: unknown;
+      server_time?: string;
+    };
+    if (
+      typeof data.access_token !== 'string' ||
+      !/^[\x21-\x7e]+$/.test(data.access_token) ||
+      /[;,"\\]/.test(data.access_token)
+    )
+      return unavailable(); // contract drift: never mint a cookie from a malformed token
+    const now = (deps.now ?? Date.now)();
+    return Response.json(
+      { user: data.user, expires_at: data.expires_at, server_time: data.server_time },
+      {
+        headers: {
+          ...NO_STORE,
+          'set-cookie': serializeCookie(
+            sessionCookie(data.access_token, sessionMaxAge(data.expires_at, now)),
+          ),
+        },
+      },
+    );
+  } catch {
+    return unavailable();
+  }
+}
+
+/** `POST /api/auth/logout`: clear the cookie. (The upstream revocation call is M4-T11.) */
+export function handleLogout(request: Request): Response {
+  if (!isSameOriginMutation(request.headers, publicOrigin(request))) return forbiddenOrigin();
+  return new Response(null, {
+    status: 204,
+    headers: { ...NO_STORE, 'set-cookie': serializeCookie(clearedCookie()) },
+  });
+}
