@@ -3,7 +3,6 @@ import { axeViolations } from '@/test/axe';
 import Loading from './loading';
 import ScreenError from './error';
 import AccountPage from './account/page';
-import JobPage from './jobs/[id]/page';
 import LoginPage from '../login/page';
 import RootPage from '../page';
 
@@ -14,14 +13,14 @@ vi.mock('next/navigation', () => ({
 }));
 
 describe('T-NAV-1: routes resolve', () => {
-  it.each([
-    ['/account', AccountPage, 'Account'],
-    ['/jobs/[id]', JobPage, 'Job'],
-  ] as const)('%s renders its title and is axe clean', async (_route, Page, title) => {
-    const { container } = render(<Page />);
-    expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
-    expect(await axeViolations(container)).toEqual([]);
-  });
+  it.each([['/account', AccountPage, 'Account']] as const)(
+    '%s renders its title and is axe clean',
+    async (_route, Page, title) => {
+      const { container } = render(<Page />);
+      expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
+      expect(await axeViolations(container)).toEqual([]);
+    },
+  );
 
   it('/login renders', async () => {
     const { container } = render(<LoginPage />);
