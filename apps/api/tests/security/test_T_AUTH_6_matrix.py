@@ -190,3 +190,216 @@ def test_T_AUTH_6_other_contractors_own_schedule_is_theirs_not_marcos(
     mine = api.get("/v1/me/schedule", headers=ana.auth).json()
     assert mine["offers"] == []
     assert mine["active"] == []
+
+
+# --- more principals: tokens that must never authenticate ------------------------------------
+
+ALL_ROUTES = list(ROUTES)
+
+
+def _bad_token(w: World, kind: str, engine: Engine) -> dict[str, str]:
+    marco = w.t.contractors["marco"]
+    owner = w.t.owner
+    base: dict[str, Any] = {
+        "user_id": marco.user_id,
+        "role": "contractor",
+        "tenant_id": marco.tenant_id,
+        "contractor_id": marco.contractor_id,
+        "token_version": 0,
+        "secret": TEST_JWT_SECRET,
+    }
+    if kind == "wrong_secret":
+        base["secret"] = "x" * 40
+    elif kind == "unbound_claim":  # a contractor token with no contractor binding (FR-1.4)
+        base["contractor_id"] = None
+    elif kind == "owner_with_binding_claim":  # an owner token claiming a contractor identity
+        base.update(user_id=owner.user_id, role="owner", contractor_id=marco.contractor_id)
+    elif kind == "revoked":  # token_version bumped after issue (logout, D11)
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE users SET token_version = token_version + 1 WHERE id = :u"),
+                {"u": marco.user_id},
+            )
+    elif kind == "disabled":
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE users SET disabled_at = now() WHERE id = :u"), {"u": marco.user_id}
+            )
+    elif kind == "garbage":
+        return {"Authorization": "Bearer not.a.jwt"}
+    elif kind == "not_bearer":
+        return {"Authorization": "Basic dXNlcjpwdw=="}
+    token, _ = issue_token(**base)
+    return {"Authorization": f"Bearer {token}"}
+
+
+BAD_TOKENS = [
+    "wrong_secret",
+    "unbound_claim",
+    "owner_with_binding_claim",
+    "revoked",
+    "disabled",
+    "garbage",
+    "not_bearer",
+]
+
+
+@pytest.mark.parametrize("route", ALL_ROUTES)
+@pytest.mark.parametrize("kind", BAD_TOKENS)
+def test_T_AUTH_6_unauthenticatable_tokens_are_401_on_every_route(
+    api: TestClient, app_engine: Engine, world: World, route: str, kind: str
+) -> None:
+    wo = _wo(app_engine, world, offered=route in OFFER_CELLS)
+    cid = world.t.contractors["marco"].contractor_id
+    assert cid is not None
+    headers = _bad_token(world, kind, app_engine)
+    method, path, kwargs = ROUTES[route](cid, wo)
+    before = _snapshot(app_engine, wo)
+    res = api.request(method, path, headers=headers, **kwargs)
+    assert res.status_code == 401, (route, kind, res.text)
+    assert _snapshot(app_engine, wo) == before
+
+
+# --- fm is a distinct role: same cells as the owner ------------------------------------------
+
+
+@pytest.mark.parametrize("route", ALL_ROUTES)
+def test_T_AUTH_6_fm_cells_equal_owner_cells(
+    api: TestClient, app_engine: Engine, world: World, route: str
+) -> None:
+    wo = _wo(app_engine, world, offered=route in OFFER_CELLS)
+    cid = world.t.contractors["marco"].contractor_id
+    assert cid is not None
+    method, path, kwargs = ROUTES[route](cid, wo)
+    before = _snapshot(app_engine, wo)
+    res = api.request(method, path, headers=world.t.fm.auth, **kwargs)
+    assert res.status_code == EXPECTED[route]["owner"], (route, res.text)
+    if res.status_code >= 400:
+        assert _snapshot(app_engine, wo) == before
+    elif route == "get_wo":
+        assert "ranked_candidates" in res.json()
+
+
+# --- the other gated and authenticated routes ------------------------------------------------
+
+DISPATCH_BODY = {
+    "asset_id": str(uuid.uuid4()),
+    "symptom": "No cooling",
+    "sla_minutes": 15,
+    "candidates": [{"contractor_id": str(uuid.uuid4()), "match_score": 0.9, "reason": "near"}],
+}
+
+
+def test_T_AUTH_6_dispatch_create_is_owner_only(api: TestClient, world: World) -> None:
+    url = "/v1/dispatch/workorders"
+    assert (
+        api.post(url, json=DISPATCH_BODY, headers=world.t.contractors["marco"].auth).status_code
+        == 403
+    )
+    assert api.post(url, json=DISPATCH_BODY).status_code == 401
+    # Owner/FM pass the gate (the unknown asset then 404s inside their own tenant, D10 H-6).
+    for who in (world.t.owner, world.t.fm):
+        assert api.post(url, json=DISPATCH_BODY, headers=who.auth).status_code == 404
+
+
+def test_T_AUTH_6_me_and_catalog_need_a_valid_token(api: TestClient, world: World) -> None:
+    for path in ("/v1/me", "/v1/failure-codes"):
+        assert api.get(path).status_code == 401, path
+        assert api.get(path, headers=_auth(world, "expired")).status_code == 401, path
+        for who in ("own", "owner"):
+            assert api.get(path, headers=_auth(world, who)).status_code == 200, (path, who)
+
+
+# --- work orders in other relationships: offeree, past candidates -----------------------------
+
+Setup = Callable[[Engine, World], uuid.UUID]
+
+
+def _offeree(engine: Engine, w: World) -> uuid.UUID:
+    return _wo(engine, w, offered=True)
+
+
+def _reassigned(engine: Engine, w: World) -> uuid.UUID:
+    m, a = w.t.contractors["marco"], w.t.contractors["ana"]
+    with engine.begin() as conn:
+        return make_offer(conn, w.t, [(m, "EXPIRED"), (a, "OFFERED")], current=a)
+
+
+def _declined(engine: Engine, w: World) -> uuid.UUID:
+    m, a = w.t.contractors["marco"], w.t.contractors["ana"]
+    with engine.begin() as conn:
+        return make_offer(
+            conn, w.t, [(m, "DECLINED"), (a, "OFFERED")], current=a, responded_at=wall_now()
+        )
+
+
+def _lapsed(engine: Engine, w: World) -> uuid.UUID:
+    m = w.t.contractors["marco"]
+    with engine.begin() as conn:
+        return make_offer(
+            conn, w.t, [(m, "OFFERED")], current=m, deadline=wall_now() - timedelta(minutes=1)
+        )
+
+
+# Marco's expected status per route on each relationship (row 9-13 of the plan's §2.1 table).
+PAST = {
+    "accept_me": 409,
+    "decline_me": 409,
+    "get_wo": 404,
+    "transition": 403,
+    "photo": 403,
+    "complete": 403,
+}
+RELATIONSHIPS: dict[str, tuple[Setup, dict[str, int]]] = {
+    # An offeree may read and answer, but cannot do bound-only work before accepting.
+    "offeree": (_offeree, {"get_wo": 200, "transition": 403, "photo": 403, "complete": 403}),
+    "reassigned": (_reassigned, PAST),
+    "declined": (_declined, PAST),
+    "lapsed": (_lapsed, PAST),
+}
+REL_CELLS = [(rel, route) for rel, (_, cells) in RELATIONSHIPS.items() for route in cells]
+
+
+@pytest.mark.parametrize(("rel", "route"), REL_CELLS, ids=[f"{r}-{x}" for r, x in REL_CELLS])
+def test_T_AUTH_6_relationship_cells(
+    api: TestClient, app_engine: Engine, world: World, rel: str, route: str
+) -> None:
+    setup, cells = RELATIONSHIPS[rel]
+    wo = setup(app_engine, world)
+    marco = world.t.contractors["marco"]
+    assert marco.contractor_id is not None
+    method, path, kwargs = ROUTES[route](marco.contractor_id, wo)
+    before = _snapshot(app_engine, wo)
+    res = api.request(method, path, headers=marco.auth, **kwargs)
+    assert res.status_code == cells[route], (rel, route, res.text)
+    if res.status_code == 409:
+        assert res.json()["error"]["code"] == "OFFER_UNAVAILABLE"
+    if rel != "lapsed" and res.status_code >= 400:
+        # (A lapsed offer is expired lazily and committed by the gate, FR-5.2.)
+        assert _snapshot(app_engine, wo) == before
+
+
+# --- structural: every gated route in ROUTE_ACTIONS has a matrix cell -------------------------
+
+TEMPLATES = {
+    "schedule_contractor": ("GET", "/v1/contractor/{cid}/schedule"),
+    "schedule_me": ("GET", "/v1/me/schedule"),
+    "accept_contractor": ("POST", "/v1/contractor/{cid}/accept/{wo}"),
+    "accept_me": ("POST", "/v1/me/accept/{wo}"),
+    "decline_contractor": ("POST", "/v1/contractor/{cid}/decline/{wo}"),
+    "decline_me": ("POST", "/v1/me/decline/{wo}"),
+    "get_wo": ("GET", "/v1/workorders/{wo}"),
+    "transition": ("POST", "/v1/workorders/{wo}/transition"),
+    "photo": ("POST", "/v1/workorders/{wo}/photos"),
+    "complete": ("POST", "/v1/workorders/{wo}/complete"),
+}
+# Covered by their own tests above (owner-only creation), not by the contractor matrix.
+MATRIX_ALLOWLIST = {("POST", "/v1/dispatch/workorders")}
+
+
+def test_T_AUTH_14_every_gated_route_has_a_matrix_cell() -> None:
+    from app.identity_gate.routes import ROUTE_ACTIONS
+
+    assert set(TEMPLATES) == set(ROUTES)
+    covered = set(TEMPLATES.values()) | MATRIX_ALLOWLIST
+    assert set(ROUTE_ACTIONS) <= covered, set(ROUTE_ACTIONS) - covered
