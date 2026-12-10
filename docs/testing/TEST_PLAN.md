@@ -166,6 +166,7 @@ IDs: `T-<area>-<n>`. Platform: **A**=API, **W**=web, **D**=Android, **I**=iOS.
 | T-THEME-1 | Light + dark visual baseline for every screen; status solids only in `HealthScore`/`RiskBadge` (lint) | NFR-4, NFR-9 | W D I |
 | T-PERF-1 | k6: p95 < 300 ms at 50 rps | NFR-1 | A |
 | T-PERF-2 | Lighthouse (mobile, throttled): perf ≥ 85, a11y ≥ 95 | NFR-1, NFR-3 | W |
+| T-PERF-3 | Mobile cold start (release build, Android emulator, median of 5) < 2.5 s | NFR-1 | D |
 
 ## 7 · Defect management
 
