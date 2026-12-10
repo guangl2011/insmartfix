@@ -15,6 +15,14 @@ export interface HealthScoreProps {
 }
 
 export function HealthScore({ score, size = 'inline', className }: HealthScoreProps) {
+  // An unknown score must never read as Critical: render a neutral label instead.
+  if (!Number.isFinite(score)) {
+    return (
+      <span className={cx('inline-flex items-center text-body-strong text-secondary', className)}>
+        Health unknown
+      </span>
+    );
+  }
   const value = Math.max(0, Math.min(100, Math.round(score)));
   const band = healthBand(value);
   const label = STATUS_LABELS[band];

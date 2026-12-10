@@ -29,7 +29,8 @@ export function Sheet({ open, title, onDismiss, children, className }: SheetProp
   useEffect(() => {
     if (!open) return;
     opener.current = document.activeElement;
-    panel.current?.focus();
+    // A child with `autoFocus` has already taken focus; only move it in if it is still outside.
+    if (panel.current && !panel.current.contains(document.activeElement)) panel.current.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') dismiss.current();
     };

@@ -24,7 +24,13 @@ describe('Tailwind preset from tokens (NFR-2, NFR-4, NFR-9)', () => {
     );
     for (const [size] of Object.values(presetFontSizes))
       expect(parseInt(size, 10)).toBeGreaterThanOrEqual(16);
-    expect(presetFontSizes['action']).toEqual(['19px', { lineHeight: '24px', fontWeight: '700' }]);
+    expect(presetFontSizes['action']).toEqual([
+      '19px',
+      { lineHeight: '24px', fontWeight: '700', fontFamily: 'var(--sans)' },
+    ]);
+    // Each style carries its token family (SLA countdown / codes render in mono, headlines in display).
+    expect(presetFontSizes['mono']![1].fontFamily).toBe('var(--mono)');
+    expect(presetFontSizes['headline']![1].fontFamily).toBe('var(--display)');
     expect(presetFontSizes).not.toHaveProperty('sm');
   });
 

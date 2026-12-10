@@ -34,13 +34,13 @@ export const presetColors: Record<string, string> = {
 };
 
 /** Type scale → `text-body`, `text-action` (19 px bold, the brand-button label), `text-title` … */
-export const presetFontSizes: Record<string, [string, { lineHeight: string; fontWeight: string }]> =
+export const presetFontSizes: Record<string, [string, { lineHeight: string; fontWeight: string; fontFamily: string }]> =
   Object.fromEntries(
     Object.entries(typeScale).map(([name, s]) => [
       kebab(name),
       [
         `${s.size}px`,
-        { lineHeight: `${s.lineHeight}px`, fontWeight: String(fontWeight[s.weight]) },
+        { lineHeight: `${s.lineHeight}px`, fontWeight: String(fontWeight[s.weight]), fontFamily: `var(--${s.family})` },
       ],
     ]),
   );

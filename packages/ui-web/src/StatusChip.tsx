@@ -19,9 +19,9 @@ export type DispatchLabelKey = keyof typeof DISPATCH_LABELS;
 
 /** The pill for a WO: the lifecycle stage wins while in progress (En route / Arrived). */
 export function dispatchLabel(state: string, stage?: string | null): string {
-  if (state !== 'COMPLETED' && stage && stage in DISPATCH_LABELS)
+  if (state !== 'COMPLETED' && stage && Object.hasOwn(DISPATCH_LABELS, stage))
     return DISPATCH_LABELS[stage as DispatchLabelKey];
-  return state in DISPATCH_LABELS ? DISPATCH_LABELS[state as DispatchLabelKey] : state;
+  return Object.hasOwn(DISPATCH_LABELS, state) ? DISPATCH_LABELS[state as DispatchLabelKey] : state;
 }
 
 export interface StatusChipProps {

@@ -1,5 +1,5 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { cx } from './cx';
 
 export const TOAST_MS = 4000;
@@ -18,11 +18,17 @@ export interface ToastProps {
  * The live region is always mounted so screen readers pick up the first message too.
  */
 export function Toast({ message, onHide, durationMs = TOAST_MS, className }: ToastProps) {
+  // Latest handler without restarting the timer when the parent re-renders with an inline fn.
+  const hide = useRef(onHide);
+  useEffect(() => {
+    hide.current = onHide;
+  }, [onHide]);
+
   useEffect(() => {
     if (message === null) return;
-    const t = setTimeout(onHide, durationMs);
+    const t = setTimeout(() => hide.current(), durationMs);
     return () => clearTimeout(t);
-  }, [message, onHide, durationMs]);
+  }, [message, durationMs]);
 
   return (
     <div

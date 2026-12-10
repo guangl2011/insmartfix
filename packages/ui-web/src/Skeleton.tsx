@@ -43,7 +43,6 @@ export function SkeletonList({ count = 3, label, lines = 3 }: SkeletonListProps)
     <div
       role="status"
       aria-live="polite"
-      aria-busy="true"
       data-testid="skeleton-list"
       className="flex flex-col gap-3"
     >

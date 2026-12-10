@@ -294,3 +294,24 @@ describe('cx', () => {
     expect(cx('a', false, null, undefined, 'b')).toBe('a b');
   });
 });
+
+describe('review fixes (M4-T1)', () => {
+  it('Toast still auto-hides when the parent re-renders with a new onHide', async () => {
+    vi.useFakeTimers();
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(<Toast message="Offer taken" onHide={first} durationMs={1000} />);
+    vi.advanceTimersByTime(600);
+    rerender(<Toast message="Offer taken" onHide={second} durationMs={1000} />);
+    vi.advanceTimersByTime(500);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+
+  it('HealthScore with a non-finite score is neutral, never Critical', () => {
+    render(<HealthScore score={Number.NaN} />);
+    expect(screen.getByText('Health unknown')).toBeTruthy();
+    expect(screen.queryByTestId('health-band')).toBeNull();
+  });
+});
