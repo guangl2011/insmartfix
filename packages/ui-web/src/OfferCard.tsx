@@ -51,7 +51,9 @@ export function OfferCard({
     <article
       data-testid={rest['data-testid'] ?? `offer-${offer.wo_id}`}
       data-variant={variant}
-      aria-disabled={dimmed || undefined}
+      // Not `aria-disabled`: the link still works offline (it opens the last packet), and an
+      // aria-disabled ancestor makes assistive tech and automation treat that link as disabled.
+      data-dimmed={dimmed || undefined}
       className={cx(
         'flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-4',
         dimmed && 'opacity-85',
