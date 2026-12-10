@@ -50,7 +50,7 @@ export function Sheet({ open, title, onDismiss, children, className }: SheetProp
         tabIndex={-1}
         data-testid="sheet-backdrop"
         onClick={onDismiss}
-        className="absolute inset-0 h-full w-full cursor-default bg-text-primary opacity-40"
+        className="absolute inset-0 h-full w-full cursor-default bg-scrim opacity-60"
       />
       <div
         ref={panel}

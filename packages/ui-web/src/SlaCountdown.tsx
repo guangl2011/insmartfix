@@ -4,6 +4,11 @@ import { cx } from './cx';
 export interface SlaCountdownProps {
   /** From core's `formatSla` on the server clock; the caller re-renders it as time passes. */
   display: SlaDisplay;
+  /**
+   * Announce minute changes to screen readers. Only the soonest card should (many polite regions
+   * ticking at once is noise); the others stay readable on focus.
+   */
+  announce?: boolean;
   className?: string;
   'data-testid'?: string;
 }
@@ -19,12 +24,12 @@ const WEIGHT = {
  * risk, not time). The visible text is hidden from assistive tech in favor of the spoken label;
  * minute changes are announced politely, the per-second final minute is not (T-A11Y-2).
  */
-export function SlaCountdown({ display, className, ...rest }: SlaCountdownProps) {
+export function SlaCountdown({ display, announce = true, className, ...rest }: SlaCountdownProps) {
   return (
     <span
       data-testid={rest['data-testid']}
       data-state={display.state}
-      aria-live={display.state === 'urgent' ? 'off' : 'polite'}
+      aria-live={announce && display.state !== 'urgent' ? 'polite' : 'off'}
       // The text changes every second; the first paint can differ from the server render.
       suppressHydrationWarning
       className={cx(

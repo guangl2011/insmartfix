@@ -26,12 +26,16 @@ export function useSlaDisplay(
 export function OfferSla({
   deadline,
   serverExpired,
+  announce,
   'data-testid': testId,
 }: {
   deadline: string | null | undefined;
   serverExpired?: boolean;
+  announce?: boolean;
   'data-testid'?: string;
 }) {
   const display = useSlaDisplay(deadline, serverExpired);
-  return display ? <SlaCountdown data-testid={testId} display={display} /> : null;
+  return display ? (
+    <SlaCountdown data-testid={testId} display={display} announce={announce} />
+  ) : null;
 }

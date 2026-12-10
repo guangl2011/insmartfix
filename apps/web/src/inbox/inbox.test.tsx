@@ -5,6 +5,8 @@ import { axeViolations } from '../../test/axe';
 import { ShellProvider, type ShellPorts } from '../shell';
 import { EMPTY_OFFERS, InboxView } from './InboxView';
 
+const router = { push: vi.fn(), replace: vi.fn() };
+vi.mock('next/navigation', () => ({ useRouter: () => router }));
 vi.mock('next/link', () => ({
   default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => (
     <a href={href} {...p}>
@@ -72,10 +74,14 @@ function ports(opts: { online?: boolean; deviceOffsetMs?: number } = {}) {
   };
 }
 
+// The server-rendered schedule is also what the poller sees, so these tests stay deterministic.
 const view = (s: ScheduleResponse, p = ports()) =>
   render(
     <ShellProvider ports={p.value}>
-      <InboxView schedule={s} />
+      <InboxView
+        schedule={s}
+        sync={{ origin: 'http://app.test', fetchImpl: async () => Response.json(s) }}
+      />
     </ShellProvider>,
   );
 
