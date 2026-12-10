@@ -1,0 +1,19 @@
+# T-DEC-1 (D I): Decline opens a dismissible sheet; Skip declines in one tap.
+appId: ai.insmart.fix
+name: T-DEC-1 decline sheet and Skip
+tags:
+  - T-DEC-1
+---
+- runFlow: subflows/login.yaml
+- tapOn:
+    id: 'offer-.*-decline'
+    index: 0
+- assertVisible: 'Decline offer?'
+- tapOn: 'Close'
+- assertNotVisible: 'Decline offer?'
+- tapOn:
+    id: 'offer-.*-decline'
+    index: 0
+- tapOn: 'Skip'
+- assertNotVisible: 'Decline offer?'
+- takeScreenshot: T-DEC-1-after-skip
