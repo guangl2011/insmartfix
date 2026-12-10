@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 import pillow_heif
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 40_000_000
@@ -35,6 +35,8 @@ _FORMATS: dict[Kind, frozenset[str]] = {
 }
 
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+# Set once at import (catch_warnings is not thread-safe and `clean` runs in a thread pool).
+warnings.filterwarnings("error", category=Image.DecompressionBombWarning)
 pillow_heif.register_heif_opener(thumbnails=False)
 
 
@@ -66,26 +68,17 @@ def clean(data: bytes) -> CleanImage:
     if kind is None:
         raise UnsupportedImageError("unrecognised file signature")
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(data)) as img:
-                if img.format not in _FORMATS[kind]:
-                    raise UnsupportedImageError("content does not match its signature")
-                width, height = img.size  # header only: nothing decoded yet
-                if max(width, height) > MAX_EDGE or width * height > MAX_PIXELS:
-                    raise UnsupportedImageError("image dimensions too large")
-                img.load()
-                return _reencode(ImageOps.exif_transpose(img), kind)
+        with Image.open(io.BytesIO(data)) as img:
+            if img.format not in _FORMATS[kind]:
+                raise UnsupportedImageError("content does not match its signature")
+            width, height = img.size  # header only: nothing decoded yet
+            if max(width, height) > MAX_EDGE or width * height > MAX_PIXELS:
+                raise UnsupportedImageError("image dimensions too large")
+            img.load()
+            return _reencode(ImageOps.exif_transpose(img), kind)
     except UnsupportedImageError:
         raise
-    except (
-        UnidentifiedImageError,
-        Image.DecompressionBombError,
-        Image.DecompressionBombWarning,
-        OSError,
-        ValueError,
-        SyntaxError,
-    ) as exc:
+    except Exception as exc:  # any decoder failure on hostile bytes is a 415, never a 500
         raise UnsupportedImageError(type(exc).__name__) from exc
 
 
