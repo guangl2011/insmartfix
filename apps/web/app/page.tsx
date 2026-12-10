@@ -1,11 +1,6 @@
-import { Home } from '@/components/Home';
-import { probeApi } from '@/lib/api-status';
-import { getServerConfig } from '@/lib/config';
+import { redirect } from 'next/navigation';
 
-export const dynamic = 'force-dynamic';
-
-export default async function HomePage() {
-  const config = getServerConfig();
-  const apiStatus = await probeApi(config);
-  return <Home dataSource={config.dataSource} apiStatus={apiStatus} />;
+/** The app opens on the Inbox; the middleware sends signed-out visitors on to /login. */
+export default function RootPage() {
+  redirect('/inbox');
 }

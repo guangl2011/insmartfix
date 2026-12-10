@@ -192,6 +192,15 @@ describe('EmptyState / ErrorState / Skeleton / Banner', () => {
     expect(container.querySelectorAll('[data-testid="skeleton"] > span')).toHaveLength(5);
   });
 
+  it('Banner keeps its live region mounted when the message is cleared', () => {
+    const { rerender } = render(<Banner message={null} />);
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    rerender(<Banner message="You're offline" />);
+    expect(screen.getByRole('status')).toBe(region);
+    expect(region).toHaveTextContent("You're offline");
+  });
+
   it('Banner is a polite status', () => {
     render(<Banner data-testid="offline" message="You're offline — showing your last update" />);
     expect(screen.getByRole('status')).toHaveTextContent(

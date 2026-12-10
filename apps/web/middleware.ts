@@ -6,16 +6,11 @@ import { SESSION_COOKIE } from '@/src/server/session';
  * exists; the server components verify it against `GET /me` and the API rejects a bad token, so
  * a forged cookie gets a redirect loop at worst and never any data.
  */
-const PUBLIC_PATHS = ['/login'];
-// `/` is the M0 shell until M4-T2 replaces it with a redirect to /inbox.
-const PUBLIC_EXACT = ['/'];
+const PUBLIC_PATHS = ['/login', '/status'];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  if (
-    PUBLIC_EXACT.includes(pathname) ||
-    PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
-  )
+  if (PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`)))
     return NextResponse.next();
   if (request.cookies.get(SESSION_COOKIE)?.value) return NextResponse.next();
 
