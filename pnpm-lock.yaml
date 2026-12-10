@@ -284,6 +284,12 @@ importers:
 
   packages/ui-web:
     dependencies:
+      '@insmartfix/contracts':
+        specifier: workspace:*
+        version: link:../contracts
+      '@insmartfix/core':
+        specifier: workspace:*
+        version: link:../core
       '@insmartfix/tokens':
         specifier: workspace:*
         version: link:../tokens

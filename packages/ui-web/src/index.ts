@@ -9,9 +9,11 @@ export { cx, focusRing } from './cx';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { ErrorState, type ErrorStateProps } from './ErrorState';
 export { HealthScore, type HealthScoreProps } from './HealthScore';
+export { matchLabel, OfferCard, type OfferCardProps } from './OfferCard';
 export { RiskBadge, riskLabel, type RiskBadgeProps } from './RiskBadge';
 export { Sheet, type SheetProps } from './Sheet';
 export { Skeleton, SkeletonList, type SkeletonListProps, type SkeletonProps } from './Skeleton';
+export { SlaCountdown, type SlaCountdownProps } from './SlaCountdown';
 export { Spinner } from './Spinner';
 export {
   DISPATCH_LABELS,

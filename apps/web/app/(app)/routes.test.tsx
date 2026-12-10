@@ -2,7 +2,6 @@ import { render, screen } from '@testing-library/react';
 import { axeViolations } from '@/test/axe';
 import Loading from './loading';
 import ScreenError from './error';
-import InboxPage from './inbox/page';
 import AccountPage from './account/page';
 import JobPage from './jobs/[id]/page';
 import LoginPage from '../login/page';
@@ -16,22 +15,12 @@ vi.mock('next/navigation', () => ({
 
 describe('T-NAV-1: routes resolve', () => {
   it.each([
-    ['/inbox', InboxPage, 'Inbox'],
     ['/account', AccountPage, 'Account'],
     ['/jobs/[id]', JobPage, 'Job'],
   ] as const)('%s renders its title and is axe clean', async (_route, Page, title) => {
     const { container } = render(<Page />);
     expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
     expect(await axeViolations(container)).toEqual([]);
-  });
-
-  it('the inbox empty state uses the design copy (D§6.2)', () => {
-    render(<InboxPage />);
-    expect(
-      screen.getByText(
-        "No open offers right now. We'll show new dispatch here the moment it arrives.",
-      ),
-    ).toBeInTheDocument();
   });
 
   it('/login renders', async () => {

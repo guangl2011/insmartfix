@@ -1,13 +1,19 @@
-import { EmptyState } from '@insmartfix/ui-web';
+import { redirect } from 'next/navigation';
+import { getSchedule } from '@/src/data/session';
+import { InboxError, InboxView } from '@/src/inbox';
 import { TopBar } from '@/src/shell';
 
-// M4-T5 replaces this with the Offers / Active groups.
-export default function InboxPage() {
+export const dynamic = 'force-dynamic';
+
+/** Inbox (D§6.2): the schedule is resolved on the server, so the first paint already has the cards. */
+export default async function InboxPage() {
+  const result = await getSchedule();
+  if (result.kind === 'unauthenticated') redirect('/login');
   return (
     <>
       <TopBar title="Inbox" />
-      <main className="flex flex-col gap-4 p-4">
-        <EmptyState message="No open offers right now. We'll show new dispatch here the moment it arrives." />
+      <main>
+        {result.kind === 'ok' ? <InboxView schedule={result.schedule} /> : <InboxError />}
       </main>
     </>
   );
