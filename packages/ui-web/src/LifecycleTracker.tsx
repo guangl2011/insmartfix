@@ -47,7 +47,7 @@ export function LifecycleTracker({ stage, completed = false, className }: Lifecy
             className={cx(
               'inline-flex min-h-tap items-center gap-1.5 rounded-lg border px-3 text-body',
               state === 'current'
-                ? 'border-2 border-primary bg-surface-1 text-body-strong text-primary'
+                ? 'border-2 border-current bg-surface-1 text-body-strong text-primary'
                 : state === 'done'
                   ? 'border-border-input bg-surface-2 text-primary'
                   : 'border-border bg-surface-2 text-secondary',

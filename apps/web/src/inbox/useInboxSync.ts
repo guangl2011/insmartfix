@@ -54,6 +54,17 @@ export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}
       baseUrl: `${origin}/api`,
       fetch: deps.fetchImpl ?? ((request) => fetch(request)),
     });
+    // One key per logical mutation, reused on a retry after a thrown error or 5xx (D12) and
+    // dropped on a definitive answer, so the server replays the original result.
+    const keys = new Map<string, string>();
+    const keyFor = (scope: string) => {
+      let k = keys.get(scope);
+      if (!k) keys.set(scope, (k = newIdempotencyKey()));
+      return k;
+    };
+    const settled = (scope: string, status: number) => {
+      if (status < 500) keys.delete(scope);
+    };
     const controller: InboxController = createInboxSync<OfferSummary, WorkOrderDetail>({
       fetchSchedule: async () => {
         const res = await api.GET('/v1/me/schedule', { cache: 'no-store' });
@@ -63,9 +74,11 @@ export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}
       },
       // Server-authoritative accept (FR-4.1): one key per tap, replayed by the server on a retry.
       accept: async (woId) => {
+        const scope = `accept:${woId}`;
         const res = await api.POST('/v1/me/accept/{wo}', {
-          params: { path: { wo: woId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+          params: { path: { wo: woId }, header: { 'Idempotency-Key': keyFor(scope) } },
         });
+        settled(scope, res.response.status);
         if (res.data) return { ok: true, detail: res.data };
         const info = apiErrorInfo(res.error);
         return {
@@ -85,15 +98,18 @@ export function useInboxSync(initial: ScheduleResponse, deps: InboxSyncDeps = {}
       body: { reason?: DeclineReason; note?: string } = {},
     ): Promise<DeclineResult> => {
       if (!ports.connectivity.isOnline()) return { kind: 'offline' };
+      // A different body is a different mutation and needs its own key.
+      const scope = `decline:${woId}:${body.reason ?? ''}:${body.note ?? ''}`;
       let res;
       try {
         res = await api.POST('/v1/me/decline/{wo}', {
-          params: { path: { wo: woId }, header: { 'Idempotency-Key': newIdempotencyKey() } },
+          params: { path: { wo: woId }, header: { 'Idempotency-Key': keyFor(scope) } },
           body,
         });
       } catch {
         return { kind: 'failed' };
       }
+      settled(scope, res.response.status);
       if (res.response.status === 401) return { kind: 'unauthorized' };
       if (res.response.ok) {
         void controller.refresh();
