@@ -11,13 +11,15 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSession, type SignInResult } from '@/src/auth';
 import { MIN_TARGET, textStyle, useTheme } from '@/src/theme';
-import { AppText, Button } from '@/src/ui';
+import { AppText, Banner, Button, Toast } from '@/src/ui';
 
 /** Copy from design §6.1 / FR-1.1 (word for word). */
 export const LOGIN_COPY = {
   tagline: 'Jobs that arrive diagnosed.',
   invalid: 'Email or password is incorrect',
   network: "Can't reach InsmartFix. Check your connection and try again.",
+  notRevoked: "Signed out here. We couldn't reach the server to end the session everywhere.",
+  notCleared: "Signed out, but we couldn't fully clear this device. We'll retry on next launch.",
   rateLimited: 'Too many sign-in attempts. Wait a minute and try again.',
   server: 'Something went wrong on our side. Try again.',
 } as const;
@@ -35,7 +37,7 @@ const MESSAGE: Record<Failure, string> = {
 export default function LoginScreen() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const { status, signIn } = useSession();
+  const { status, signIn, signedOutNotice, setSignedOutNotice } = useSession();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -86,6 +88,9 @@ export default function LoginScreen() {
           { paddingTop: insets.top + 48, paddingBottom: insets.bottom + 24 },
         ]}
       >
+        {signedOutNotice === 'notCleared' ? (
+          <Banner testID="login-notice" message={LOGIN_COPY.notCleared} />
+        ) : null}
         <View style={styles.brand}>
           <AppText variant="display" accessibilityRole="header">
             InsmartFix
@@ -162,6 +167,11 @@ export default function LoginScreen() {
           busy={submitting}
         />
       </ScrollView>
+      <Toast
+        message={signedOutNotice === 'notRevoked' ? LOGIN_COPY.notRevoked : null}
+        onHide={() => setSignedOutNotice(null)}
+        testID="login-toast"
+      />
     </KeyboardAvoidingView>
   );
 }
