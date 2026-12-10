@@ -40,7 +40,7 @@ export function Sheet({ visible, title, onDismiss, children, testID = 'sheet' }:
             {
               backgroundColor: theme.colors.surface2,
               // Dark: a >= 3:1 edge against the scrim.
-              borderColor: theme.mode === 'dark' ? theme.colors.textMuted : theme.colors.border,
+              borderColor: theme.mode === 'dark' ? theme.colors.borderInput : theme.colors.border,
               paddingBottom: 16 + insets.bottom,
             },
           ]}
