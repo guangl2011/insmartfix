@@ -7,6 +7,7 @@ describe('getMobileConfig', () => {
       apiBaseUrl: 'http://localhost:8000',
       sentryDsn: null,
       mockScenarios: '',
+      supportUrl: 'https://insmart.ai/support',
     });
   });
 
@@ -21,6 +22,7 @@ describe('getMobileConfig', () => {
       apiBaseUrl: 'https://api.example.test',
       sentryDsn: null,
       mockScenarios: '',
+      supportUrl: 'https://insmart.ai/support',
     });
   });
 
