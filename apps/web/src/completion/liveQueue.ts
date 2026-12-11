@@ -113,14 +113,25 @@ export async function disposeLiveQueue(): Promise<void> {
  * while the session is being ended. Returns `resume`, to call if the logout fails and the user
  * stays signed in.
  */
-export async function pauseLiveQueue(userId: string): Promise<() => void> {
+export function pauseLiveQueue(userId: string): { settled: Promise<void>; resume: () => void } {
   const l = live?.userId === userId ? live : null;
-  if (!l) return () => {};
-  await l.queue.pause().catch(() => {});
-  return () => {
-    void l.queue.resume().catch(() => {});
+  if (!l) return { settled: Promise.resolve(), resume: () => {} };
+  // `pause()` blocks every new send at once; the promise only says when the request already in
+  // flight has finished, which sign-out must not wait for (a hung upload would stall it).
+  const settled = l.queue.pause().catch(() => {});
+  return {
+    settled,
+    resume: () => {
+      void l.queue.resume().catch(() => {});
+    },
   };
 }
+
+/** How long a wipe or sign-out waits for a request in flight before it carries on. */
+export const QUEUE_SETTLE_MS = 3000;
+
+const settleOrTimeout = (p: Promise<unknown>) =>
+  Promise.race([p, new Promise<void>((r) => setTimeout(r, QUEUE_SETTLE_MS))]);
 
 /**
  * Sign-out (FR-8.1, M4-T11): forgets everything queued for the user, including stored photos.
@@ -184,11 +195,14 @@ export async function wipeLiveQueue(userId: string): Promise<void> {
   if (live?.userId === userId) targets.add(live);
   for (const e of retiring) if (e.l.userId === userId) targets.add(e.l);
   const photos = [...targets][0]?.photos ?? getPhotoStore();
+  // A request that never answers must not stall sign-out: after a short wait the wipe carries on.
+  // The queue is already disposed, so its late answer writes nothing, and the persisted keys are
+  // deleted by the caller afterwards.
   const steps = [...targets].map(async (l) => {
     if (l === live)
-      await disposeLiveQueue(); // stop new sends first
-    else await [...retiring].find((e) => e.l === l)?.done; // wait for the one in flight
-    await l.queue.clearAll(); // then forget everything it held
+      await settleOrTimeout(disposeLiveQueue()); // stop new sends first
+    else await settleOrTimeout([...retiring].find((e) => e.l === l)?.done ?? Promise.resolve());
+    await settleOrTimeout(l.queue.clearAll()); // then forget everything it held
   });
   const results = await Promise.allSettled([...steps, photos.removeAll(userId)]);
   const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');

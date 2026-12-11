@@ -6,6 +6,7 @@ import { resetDraftStoreForTests } from '../completion';
 import { getLiveQueue, resetLiveQueueForTests } from '../completion/liveQueue';
 import { IdentityProvider, ShellProvider, type ShellPorts } from '../shell';
 import { AccountView } from './AccountView';
+import { signOut } from './signOut';
 import { markPendingWipe, readPendingWipes, WIPE_PENDING_KEY, wipeUserData } from './wipe';
 
 const replace = vi.fn();
@@ -194,8 +195,76 @@ describe('MEDIUM-2: sign-out stops the queue BEFORE the logout request and resto
     expect(logoutCalls).toBe(1);
     expect(queueRequestsAtLogout).toBe(0);
     expect(queueRequestsDuringLogout).toBe(0); // paused: the reconnect did not send
-    // The user is still signed in: the queue resumed and sends the saved report.
-    await waitFor(() => expect(sentByQueue.length).toBeGreaterThan(0));
+    // The user is still signed in: the queue resumed and sends the saved report, exactly once.
+    await waitFor(() => expect(sentByQueue).toHaveLength(1));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(sentByQueue).toHaveLength(1);
+  });
+});
+
+describe('MEDIUM (gate): sign-out is never stalled by a request that does not answer', () => {
+  const ME = { user_id: 'u1', name: 'Marco', role: 'contractor', tenant_id: 't' } as never;
+
+  it('a hung in-flight upload does not block sign-out, and the late answer writes nothing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let answerLate: () => void = () => {};
+      const p = ports(false);
+      const { queue } = getLiveQueue('u1', p, {
+        photos: createPhotoStore(memoryKv()),
+        api: {
+          origin: ORIGIN,
+          fetchImpl: async () => {
+            await new Promise<void>((r) => (answerLate = r)); // never answers during the test
+            return Response.json({ calibration_label: 'ok', record_updated: true });
+          },
+        },
+      });
+      await queue.enqueueCompletion(WO, report, []);
+      queue.start();
+      p.go(true);
+      await vi.waitFor(() => expect(typeof answerLate).toBe('function'));
+      const shell: ShellPorts = { ...ports(true), clock: createServerClock(systemClock()) };
+      render(
+        <ShellProvider ports={shell}>
+          <IdentityProvider me={ME}>
+            <AccountView
+              api={{ origin: ORIGIN, fetchImpl: async () => new Response(null, { status: 204 }) }}
+              supportUrl="https://help.test/s"
+            />
+          </IdentityProvider>
+        </ShellProvider>,
+      );
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.click(screen.getByTestId('action-primary'));
+      await user.click(await screen.findByTestId('signout-confirm'));
+      await vi.advanceTimersByTimeAsync(10_000);
+      await vi.waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
+      expect(ls.getItem(queueKey('u1'))).toBeNull();
+      answerLate();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(ls.getItem(queueKey('u1'))).toBeNull(); // the disposed queue wrote nothing back
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a second sign-out while one is running joins it: one logout request, one wipe', async () => {
+    let logouts = 0;
+    const fetchImpl = async () => {
+      logouts++;
+      await new Promise((r) => setTimeout(r, 20));
+      return new Response(null, { status: 204 });
+    };
+    const [a, b] = await Promise.all([
+      signOut('u1', { origin: ORIGIN, fetchImpl }),
+      signOut('u1', { origin: ORIGIN, fetchImpl }),
+    ]);
+    expect(logouts).toBe(1);
+    expect(a).toEqual(b);
+    // A later sign-out runs normally.
+    await signOut('u1', { origin: ORIGIN, fetchImpl });
+    expect(logouts).toBe(2);
   });
 });
 
@@ -207,6 +276,11 @@ describe('LOW-1: ifx:wipe-pending is a list, so a second failure never overwrite
     expect(await readPendingWipes()).toEqual(['u1', 'u2']);
     ls.setItem(WIPE_PENDING_KEY, 'u9');
     expect(await readPendingWipes()).toEqual(['u9']);
+    // A bare id that happens to parse as JSON is still a user id, never dropped.
+    for (const bare of ['123', 'true', 'null']) {
+      ls.setItem(WIPE_PENDING_KEY, bare);
+      expect(await readPendingWipes()).toEqual([bare]);
+    }
   });
 });
 

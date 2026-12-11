@@ -92,7 +92,8 @@ export async function readPendingWipes(
   try {
     const parsed: unknown = JSON.parse(raw);
     if (Array.isArray(parsed)) return parsed.filter((v): v is string => typeof v === 'string');
-    return typeof parsed === 'string' ? [parsed] : [];
+    // An older build stored the bare id, which can itself parse as JSON (digits, true, null).
+    return [typeof parsed === 'string' ? parsed : raw];
   } catch {
     return [raw]; // an older build stored the bare user id
   }
