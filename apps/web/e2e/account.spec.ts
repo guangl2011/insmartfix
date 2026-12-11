@@ -51,8 +51,7 @@ test.describe('T-ACCT-1: account', () => {
     await expect(page.getByRole('link', { name: /Support/ })).toHaveAttribute('href', /^https:/);
     expect(await seriousViolations(page)).toEqual([]);
 
-    // Sign out is a neutral (not brand) action in the sticky bar, and a field-sized target.
-    await expect(page.getByTestId('action-primary')).toHaveAttribute('data-variant', 'secondary');
+    // One brand primary, in the sticky bar, and it is a field-sized target.
     const primary = page.getByTestId('action-primary');
     const box = await primary.boundingBox();
     expect(box!.height).toBeGreaterThanOrEqual(44);

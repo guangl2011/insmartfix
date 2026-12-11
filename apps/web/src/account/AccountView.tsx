@@ -24,9 +24,6 @@ export const ACCOUNT_COPY = {
   failed: "Couldn't sign out. Check your connection and try again.",
 } as const;
 
-/** A raw UUID is noise on a phone: keep the first 8 characters. Short ids (C-204) are shown whole. */
-const shortId = (id: string) => (id.length > 12 ? `${id.slice(0, 8)}…` : id);
-
 export const DEFAULT_SUPPORT_URL = 'https://insmart.ai/support';
 
 /** `NEXT_PUBLIC_SUPPORT_URL` when it is an https URL, else the default (placeholder until product confirms). */
@@ -46,8 +43,8 @@ export interface AccountViewProps {
 
 /**
  * Account (design §6.7, FR-8.1): who is signed in, support, Sign out. The identity comes from the
- * layout's `GET /me`, which the client already holds, so the card works offline. Sign out sits in the
- * sticky bar as a neutral action (design §7.1: never the brand primary) and asks first, warning about unsent job reports (core `listUnsent`).
+ * layout's `GET /me`, which the client already holds, so the card works offline. Sign out is the
+ * sticky bar's one primary and asks first, warning about unsent job reports (core `listUnsent`).
  */
 export function AccountView({ api, supportUrl = resolveSupportUrl() }: AccountViewProps) {
   const router = useRouter();
@@ -121,7 +118,7 @@ export function AccountView({ api, supportUrl = resolveSupportUrl() }: AccountVi
             <StatusChip
               data-testid="account-badge"
               className="self-start"
-              label={`Contractor ID ${shortId(me.contractor_id)}`}
+              label={`Contractor ID ${me.contractor_id}`}
             />
           ) : null}
         </section>
@@ -137,7 +134,6 @@ export function AccountView({ api, supportUrl = resolveSupportUrl() }: AccountVi
       </main>
       <StickyActionBar
         label={ACCOUNT_COPY.signOut}
-        tone="neutral"
         disabled={!online}
         hint={online ? undefined : ACCOUNT_COPY.offline}
         onPrimary={() => setConfirming(true)}

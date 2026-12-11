@@ -12,8 +12,6 @@ export interface StickyActionBarProps {
   /** Offline or another action in flight: the bar stays visible but read-only. */
   disabled?: boolean;
   onPrimary?: () => void;
-  /** `neutral` renders the action as an outlined secondary, for screens with no brand action (Sign out, design §7.1). */
-  tone?: 'brand' | 'neutral';
   /** A neutral secondary beside the primary (Decline while the job is an offer). */
   secondary?: ReactNode;
   /** Why the primary is not available right now; tied to the button with `aria-describedby`. */
@@ -36,7 +34,6 @@ export function StickyActionBar({
   busyLabel,
   disabled = false,
   onPrimary,
-  tone = 'brand',
   secondary,
   hint,
   notice,
@@ -79,7 +76,7 @@ export function StickyActionBar({
       {secondary}
       <Button
         aria-describedby={hint ? hintId : undefined}
-        variant={tone === 'neutral' ? 'secondary' : 'primary'}
+        variant="primary"
         data-testid="action-primary"
         busy={busy}
         busyLabel={busyLabel}

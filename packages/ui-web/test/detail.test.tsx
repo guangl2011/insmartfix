@@ -201,13 +201,6 @@ describe('T-WO-5: StickyActionBar (FR-3.7)', () => {
     rerender(<StickyActionBar label="Accept" disabled onPrimary={() => {}} />);
     expect(screen.getByTestId('action-primary')).toBeDisabled();
   });
-
-  it('a neutral action is not the brand primary (design 7.1)', () => {
-    render(<StickyActionBar label="Sign out" tone="neutral" onPrimary={() => {}} />);
-    const bar = screen.getByTestId('action-bar');
-    expect(bar.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
-    expect(screen.getByTestId('action-primary')).toHaveAttribute('data-variant', 'secondary');
-  });
 });
 
 describe('StickyActionBar hint', () => {
