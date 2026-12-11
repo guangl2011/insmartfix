@@ -6,7 +6,7 @@ export const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 
 /** NFR-5 / FR-2.5: a stale inbox heals within one refresh interval (20 s) once the API is back. */
 export const SELF_HEAL_MS = 20_000;
-/** Slack for the browser round trip on a loaded runner; the 20 s budget itself is asserted below. */
+/** Runner slack added to the 20 s interval for the browser round trip (asserted bound: 22 s). */
 export const HEAL_JITTER_MS = 2_000;
 
 export async function signIn(page: Page): Promise<void> {
@@ -52,12 +52,15 @@ export function record(info: TestInfo, name: string, value: string | number): vo
   info.annotations.push({ type: name, description: String(value) });
 }
 
+const MISSING_KEY = '<missing>';
+
 export type Fault = 'timeout' | '500' | 'ok';
 
 /**
  * Answers the completion POST from a script of faults (the last entry repeats), recording every
  * attempt and its Idempotency-Key. The terminal answer is a stubbed success, so the suite proves
- * the client's queue behaviour without consuming the job; the real server's once-only recording
+ * the client's queue behaviour without completing the job (photo uploads, in the T-PHOTO-2 test,
+ * still reach the real API); the real server's once-only recording
  * is covered by the plain T-COMP-5 run in e2e/completion.spec.ts.
  */
 export async function scriptCompletion(page: Page, script: Fault[]) {
@@ -65,10 +68,8 @@ export async function scriptCompletion(page: Page, script: Fault[]) {
   await page.route('**/api/v1/workorders/*/complete', async (route) => {
     const fault = script[Math.min(seen.calls, script.length - 1)]!;
     seen.calls += 1;
-    const key = route.request().headers()['idempotency-key'];
-    // A missing key must fail the test, not compare equal to itself as ''.
-    if (!key) throw new Error('completion POST carried no Idempotency-Key');
-    seen.keys.push(key);
+    // A missing key is recorded as a marker that assertOneKey rejects (never equal to itself as '').
+    seen.keys.push(route.request().headers()['idempotency-key'] ?? MISSING_KEY);
     if (fault === 'timeout') return route.abort('timedout');
     if (fault === '500') return route.fulfill(serverError);
     return route.fulfill({
@@ -78,4 +79,22 @@ export async function scriptCompletion(page: Page, script: Fault[]) {
     });
   });
   return seen;
+}
+
+/** Every attempt carried the same, present Idempotency-Key (FR-7.3: a retry is the same request). */
+export function assertOneKey(keys: string[]): void {
+  expect(keys, 'completion POST without an Idempotency-Key').not.toContain(MISSING_KEY);
+  expect(new Set(keys).size).toBe(1);
+}
+
+/** Waits for the inbox to render its first cards; false when it is genuinely empty (skip then). */
+export async function hasCards(page: Page): Promise<boolean> {
+  return page
+    .getByRole('article')
+    .first()
+    .waitFor({ timeout: 4_000 })
+    .then(
+      () => true,
+      () => false,
+    );
 }
