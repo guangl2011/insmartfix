@@ -9,7 +9,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.clock import clock
 from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging
-from app.core.middleware import BodySizeLimitMiddleware, RequestContextMiddleware
+from app.core.middleware import (
+    BodySizeLimitMiddleware,
+    RequestContextMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.db.session import get_engine
 from app.dispatch.sweeper import Sweeper
 from app.media import routes as media_routes
@@ -24,11 +28,19 @@ def create_app(settings: Settings | None = None, *, schema_only: bool = False) -
     `ENV` outside {local, test, ci} (D10 H-7, NFR-6). `schema_only` builds the route table without
     any settings, for the OpenAPI export.
     """
+    if not schema_only:
+        settings = settings or get_settings()
+    # No interactive docs or schema endpoints in production (attack-surface reduction). Staging
+    # keeps /openapi.json because the ZAP API scan and schemathesis read it (security.yml).
+    docs_off = settings is not None and settings.env == "production"
     app = FastAPI(
         lifespan=_lifespan,
         title="InsmartFix API",
         version="1.0.0",
         description="Contract: docs/specs/INSMARTFIX_V1_SPEC.md §5.",
+        docs_url=None if docs_off else "/docs",
+        redoc_url=None if docs_off else "/redoc",
+        openapi_url=None if docs_off else "/openapi.json",
     )
     install_error_handlers(app)
     for module in (health, auth, contractor, workorders, catalog, dispatch):
@@ -62,6 +74,7 @@ def create_app(settings: Settings | None = None, *, schema_only: bool = False) -
             expose_headers=["X-Request-ID"],
         )
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(SecurityHeadersMiddleware, hsts=settings.env in {"staging", "production"})
     return app
 
 

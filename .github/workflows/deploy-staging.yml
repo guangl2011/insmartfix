@@ -88,10 +88,15 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           missing=()
-          # An RC tag must sit on a commit whose CI run passed (workflow_run already guarantees it).
-          if [ "$EVENT" = push ]; then
-            green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count' || echo 0)
-            [ "$green" -gt 0 ] || missing+=("a successful CI run for the tagged commit")
+          # Every deploy not started by workflow_run (RC tag, manual dispatch) must sit on a commit that
+          # is on `main` AND whose CI run on a push passed. A PR-branch CI run of the same SHA does not
+          # count, and a dispatch from a feature branch cannot deploy unreviewed code. Rollback only
+          # redeploys an existing image tag, so it needs neither.
+          if [ "$EVENT" != workflow_run ] && [ "$ACTION" = deploy ]; then
+            green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&status=success&per_page=1" --jq '.total_count' || echo 0)
+            [ "${green:-0}" -gt 0 ] || missing+=("a successful push CI run for commit $SHA")
+            rel=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$SHA" --jq '.status' || echo unknown)
+            case "$rel" in identical | behind) ;; *) missing+=("commit $SHA to be reachable from main (was: $rel)") ;; esac
           fi
           for n in S_DEPLOY_TOKEN S_DATABASE_URL S_MIGRATIONS_DATABASE_URL S_JWT_SECRET \
                    S_S3_ENDPOINT_URL S_S3_BUCKET S_S3_ACCESS_KEY_ID S_S3_SECRET_ACCESS_KEY \

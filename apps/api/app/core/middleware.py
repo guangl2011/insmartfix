@@ -66,6 +66,53 @@ class RequestContextMiddleware:
             request_id_var.reset(token)
 
 
+_DOC_PATHS = ("/docs", "/redoc")
+_STATIC_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
+    (b"x-content-type-options", b"nosniff"),
+    (b"referrer-policy", b"no-referrer"),
+    (b"x-frame-options", b"DENY"),
+    (b"cross-origin-resource-policy", b"same-site"),
+)
+_API_CSP = b"default-src 'none'; frame-ancestors 'none'"
+_HSTS = b"max-age=31536000; includeSubDomains"
+
+
+class SecurityHeadersMiddleware:
+    """Adds baseline security headers to every response, errors and 413s included (NFR-6).
+
+    The API only returns JSON or private media bytes, so `default-src 'none'` is safe; the Swagger
+    and ReDoc pages (enabled outside production) are exempt from the CSP so they keep rendering.
+    HSTS is sent only when `hsts` is true (staging/production, which are served over TLS). A header
+    a route already set is left alone.
+    """
+
+    def __init__(self, app: ASGIApp, *, hsts: bool = False) -> None:
+        self.app = app
+        self.hsts = hsts
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        path = str(scope.get("path", ""))
+        is_doc = path in _DOC_PATHS or path.startswith("/docs/")
+
+        async def send_wrapper(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                present = {k.lower() for k, _ in headers}
+                extra = list(_STATIC_SECURITY_HEADERS)
+                if not is_doc:
+                    extra.append((b"content-security-policy", _API_CSP))
+                if self.hsts:
+                    extra.append((b"strict-transport-security", _HSTS))
+                headers.extend((k, v) for k, v in extra if k not in present)
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)
+
+
 class BodyTooLargeError(HTTPException):
     """An HTTPException, so FastAPI's body reader re-raises it instead of turning it into 400."""
 
