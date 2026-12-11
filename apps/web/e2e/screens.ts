@@ -1,23 +1,16 @@
 import { expect, type Page } from '@playwright/test';
+import { signInCached } from './session';
 
 /**
  * Every web screen x state the app can show against the mock API (and the seeded compose stack).
  * Shared by the a11y/ergonomics audit (M6-T2) and the visual baselines (M6-T3), so both cover the
  * same matrix by construction.
  */
-const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
-const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 // A job id that is not the contractor's: renders "no longer available".
 const FOREIGN_JOB = '/jobs/00000000-0000-4000-8000-000000000507';
 
-export async function signIn(page: Page) {
-  await page.goto('/login');
-  const res = await page.request.post('/api/auth/login', {
-    data: { email: EMAIL, password: PASSWORD },
-    headers: { origin: new URL(page.url()).origin },
-  });
-  expect(res.status()).toBe(200);
-}
+/** One login per worker (the endpoint is rate-limited, see ./session). */
+export const signIn = signInCached;
 
 export interface ScreenState {
   /** Stable id: `<screen>--<state>`; also the screenshot file name. */
@@ -50,6 +43,10 @@ export const SCREEN_STATES: ScreenState[] = [
     screen: 'login',
     auth: false,
     open: async (page) => {
+      // Stubbed: a real wrong-password login per test would trip the login rate limit (429).
+      await page.route('**/api/auth/login', (route) =>
+        route.fulfill({ status: 401, contentType: 'application/json', body: '{}' }),
+      );
       await page.goto('/login');
       await page.getByLabel('Email').fill('nobody@test.insmart.ai');
       await page.getByLabel('Password').fill('wrong');

@@ -57,6 +57,15 @@ export async function measureErgonomics(page: MeasurablePage): Promise<ErgoViola
           });
       }
 
+      // Typed values and placeholders are not text nodes: check the controls themselves.
+      for (const el of Array.from(
+        document.querySelectorAll('input:not([type=hidden]), textarea, select'),
+      )) {
+        if (!visible(el)) continue;
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        if (size < MIN_TEXT) out.push({ kind: 'text', node: describe(el), detail: `${size}px` });
+      }
+
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       const seen = new Set<Element>();
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {

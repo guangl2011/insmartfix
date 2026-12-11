@@ -27,10 +27,7 @@ test.describe('T-A11Y-2: screen-reader labels', () => {
 
     // Every card has an accessible name via the link, never an icon-only control.
     for (const link of await page.getByRole('link').all()) {
-      const name = await link.evaluate((el) =>
-        (el.getAttribute('aria-label') ?? el.textContent ?? '').trim(),
-      );
-      expect(name.length, 'a link without an accessible name').toBeGreaterThan(0);
+      await expect(link, 'a link without an accessible name').toHaveAccessibleName(/\S/);
     }
   });
 
