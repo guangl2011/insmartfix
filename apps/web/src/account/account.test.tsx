@@ -3,7 +3,9 @@ import userEvent from '@testing-library/user-event';
 import { createServerClock, draftKey, queueKey, systemClock } from '@insmartfix/core';
 import { axeViolations } from '../../test/axe';
 import { detailCachePrefix } from '../jobs';
+import { createPhotoStore, resetPhotoStoreForTests } from '../adapters/photos';
 import { getDraftStore, resetDraftStoreForTests } from '../completion';
+import { getLiveQueue, resetLiveQueueForTests } from '../completion/liveQueue';
 import { IdentityProvider, ShellProvider, type ShellPorts } from '../shell';
 import { ACCOUNT_COPY, AccountView } from './AccountView';
 import { PendingWipe, SessionMarker } from './SessionMarker';
@@ -380,5 +382,121 @@ describe("T-AUTH-13: session expiry KEEPS the same user's work; a different user
     render(<PendingWipe />);
     await new Promise((r) => setTimeout(r, 30));
     expect(keysFor('u1')).toHaveLength(5);
+  });
+});
+
+describe('T-ACCT-1: sign-out and user switch leave no queue, photo blob, draft or cached packet (FR-8.1)', () => {
+  const kv = () => {
+    const m = new Map<string, Blob>();
+    return {
+      m,
+      get: async (k: string) => m.get(k),
+      set: async (k: string, v: Blob) => void m.set(k, v),
+      del: async (k: string) => void m.delete(k),
+      keys: async () => [...m.keys()],
+    };
+  };
+  const jpeg = () => new Blob([new Uint8Array(2)], { type: 'image/jpeg' });
+  const report = {
+    failure_code: 'A',
+    actual_fault_matched: true,
+    parts_used: [],
+    labor_hours: 1,
+    technician_id: 'Marco',
+  };
+
+  /** u1 has a queued report with a photo (live queue), u10 has stored photo blobs of its own. */
+  async function seedQueued() {
+    const store = kv();
+    const photos = createPhotoStore(store);
+    resetPhotoStoreForTests(photos);
+    seed();
+    const id = await photos.put('u1', WO, jpeg());
+    await photos.put('u10', WO, jpeg());
+    const requests: Request[] = [];
+    const { queue } = getLiveQueue(
+      'u1',
+      {
+        connectivity: { isOnline: () => false, subscribe: () => () => {} },
+        visibility: { isVisible: () => true, subscribe: () => () => {} },
+      },
+      {
+        photos,
+        api: {
+          origin: ORIGIN,
+          fetchImpl: async (r: Request) => {
+            requests.push(r);
+            return Response.json({ photo_id: 'x', calibration_label: 'ok', record_updated: true });
+          },
+        },
+      },
+    );
+    await queue.enqueueCompletion(WO, report, [{ local_id: id }]);
+    expect(ls.getItem(queueKey('u1'))).toContain(WO);
+    return { store, queue, requests };
+  }
+
+  const photoKeys = (store: { m: Map<string, Blob> }, uid: string) =>
+    [...store.m.keys()].filter((k) => k.startsWith(`photo:${encodeURIComponent(uid)}:`));
+
+  afterEach(() => {
+    resetPhotoStoreForTests(null);
+    resetLiveQueueForTests();
+  });
+
+  it('sign-out: the live queue is stopped and emptied, its photos are gone, the other user is untouched', async () => {
+    const { store, queue, requests } = await seedQueued();
+    const { user } = setup();
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(await screen.findByTestId('signout-confirm'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/login'));
+
+    expect(keysFor('u1')).toEqual([]);
+    expect(ls.getItem(queueKey('u1'))).toBeNull();
+    expect(photoKeys(store, 'u1')).toEqual([]);
+    expect(await queue.list()).toEqual([]);
+    expect(photoKeys(store, 'u10')).toHaveLength(1);
+    expect(keysFor('u10')).toHaveLength(3);
+    // The disposed queue never sends again, even when told to.
+    await queue.flush();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('sign-out still completes when deleting the photos fails, and says the wipe failed', async () => {
+    seed();
+    resetPhotoStoreForTests({
+      removeAll: () => Promise.reject(new Error('IndexedDB blocked')),
+    } as never);
+    const { user } = setup();
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(await screen.findByTestId('signout-confirm'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/login?notice=wipe-failed'));
+    // Everything else was still wiped; the failed part is retried when /login opens.
+    expect(keysFor('u1')).toEqual([]);
+    expect(ls.getItem(WIPE_PENDING_KEY)).toBe('u1');
+  });
+
+  it('a different user signing in wipes the previous user: no queue, no photo blobs, no drafts, no cached packets', async () => {
+    const { store } = await seedQueued();
+    ls.setItem(SESSION_KEY, 'u1');
+    render(
+      <IdentityProvider me={{ ...(ME as object), user_id: 'u10' } as never}>
+        <SessionMarker />
+      </IdentityProvider>,
+    );
+    await waitFor(() => expect(ls.getItem(SESSION_KEY)).toBe('u10'));
+    await waitFor(() => expect(photoKeys(store, 'u1')).toEqual([]));
+    expect(keysFor('u1')).toEqual([]);
+    expect(ls.getItem(queueKey('u1'))).toBeNull();
+    expect(photoKeys(store, 'u10')).toHaveLength(1);
+  });
+
+  it('session expiry for the SAME user keeps the queued report and its photo', async () => {
+    const { store } = await seedQueued();
+    ls.setItem(SESSION_KEY, 'u1');
+    render(<PendingWipe />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(ls.getItem(queueKey('u1'))).toContain(WO);
+    expect(photoKeys(store, 'u1')).toHaveLength(1);
   });
 });
