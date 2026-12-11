@@ -42,7 +42,7 @@ jobs:
           cp infra/.env.example infra/.env
           docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300 api
           SEED_PASSWORD=$SEED_PASSWORD make seed
-      - uses: grafana/setup-k6-action@43b9fc21641a76002687994433dd586f56e791b1 # v1.2.2
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
       - name: k6 run (T-PERF-1 mix, read p95 < 300 ms)
         env:
           DURATION: ${{ inputs.duration || '2m' }}
@@ -94,7 +94,7 @@ jobs:
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.cfg.outputs.configured == 'true'
-      - uses: grafana/setup-k6-action@43b9fc21641a76002687994433dd586f56e791b1 # v1.2.2
+      - uses: grafana/setup-k6-action@c47136d33d365efbeb9ae7266908b5dcf98cdece # v1.3.0
         if: steps.cfg.outputs.configured == 'true'
       - name: k6 run
         if: steps.cfg.outputs.configured == 'true'
