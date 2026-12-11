@@ -274,11 +274,13 @@ jobs:
         run: pnpm audit --audit-level high
 
   e2e-smoke:
-    name: Web E2E smoke · Playwright vs compose stack
+    name: Web E2E smoke · Playwright vs compose stack over https
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      E2E_BASE_URL: http://localhost:3000
+      # The local TLS front (apps/web/e2e-stack/tls-proxy.mjs): WebKit refuses the Secure `__Host-`
+      # session cookie on http://localhost, so the iPhone 14 project needs https (M6-T8).
+      E2E_BASE_URL: https://localhost:3443
       E2E_EXPECT_LIVE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -290,14 +292,19 @@ jobs:
       - run: pnpm install --frozen-lockfile --filter @insmartfix/web...
       - name: Start the stack (postgres, minio, migrate, api, web, toxiproxy)
         run: |
-          cp infra/.env.example infra/.env
-          docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300
-      - name: Seed TEST_PLAN §5 fixtures (per-run test password, never committed)
-        run: |
           SEED_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$SEED_PASSWORD"
           echo "SEED_PASSWORD=$SEED_PASSWORD" >> "$GITHUB_ENV"
-          SEED_PASSWORD="$SEED_PASSWORD" make seed
+          SEED_PASSWORD="$SEED_PASSWORD" apps/web/e2e-stack/stack.sh up
+      - name: Start the local TLS front
+        working-directory: apps/web
+        run: |
+          nohup node e2e-stack/tls-proxy.mjs > "$RUNNER_TEMP/tls-proxy.log" 2>&1 &
+          for i in $(seq 1 20); do
+            curl -ksf https://localhost:3443/api/healthz && break
+            sleep 1
+          done
+          curl -ksf https://localhost:3443/api/healthz
       - id: pw
         run: echo "version=$(pnpm --filter @insmartfix/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -314,7 +321,7 @@ jobs:
       - name: Playwright smoke (Pixel 7, iPhone 14, desktop)
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/pw-results/junit-playwright.xml
-        run: pnpm --filter @insmartfix/web exec playwright test --grep @smoke --reporter=list,html,github,junit
+        run: pnpm --filter @insmartfix/web exec playwright test --config playwright.stack.config.ts --grep @smoke --reporter=list,html,github,junit
       - name: Compose logs on failure
         if: failure()
         run: docker compose -f infra/docker-compose.yml logs --no-color --tail 200

@@ -26,11 +26,27 @@ env:
 
 jobs:
   web-e2e-full:
-    name: Web E2E full + visual regression · Playwright vs compose stack
+    name: Web E2E full · ${{ matrix.project }} · Playwright vs compose stack over https
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+    strategy:
+      # One fresh stack per project: the seeded offers are few (TEST_PLAN §5) and every project
+      # mutates them, so projects must not share a database. NFR-8: Chrome (Pixel 7, desktop),
+      # Safari (iPhone 14, desktop WebKit), Firefox and Edge.
+      fail-fast: false
+      matrix:
+        include:
+          - { project: pixel7, browser: chromium }
+          - { project: iphone14, browser: webkit }
+          - { project: desktop, browser: chromium }
+          - { project: firefox-desktop, browser: firefox }
+          - { project: webkit-desktop, browser: webkit }
+          - { project: edge-desktop, browser: msedge }
     env:
-      E2E_BASE_URL: http://localhost:3000
+      # The local TLS front (apps/web/e2e-stack/tls-proxy.mjs): WebKit refuses the Secure
+      # `__Host-` session cookie on http://localhost, so every project goes through https.
+      E2E_BASE_URL: https://localhost:3443
+      E2E_ENGINES: all
       E2E_EXPECT_LIVE: '1'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,36 +56,77 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @insmartfix/web...
-      - name: Start the stack
+      - name: Start the stack (the BFF's public origin is the https front)
         run: |
-          cp infra/.env.example infra/.env
-          docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300
           SEED_PASSWORD="$(openssl rand -hex 24)"
           echo "::add-mask::$SEED_PASSWORD"
           echo "SEED_PASSWORD=$SEED_PASSWORD" >> "$GITHUB_ENV"
-          SEED_PASSWORD="$SEED_PASSWORD" make seed
+          SEED_PASSWORD="$SEED_PASSWORD" apps/web/e2e-stack/stack.sh up
+      - name: Start the local TLS front
+        working-directory: apps/web
+        run: |
+          nohup node e2e-stack/tls-proxy.mjs > "$RUNNER_TEMP/tls-proxy.log" 2>&1 &
+          for i in $(seq 1 20); do
+            curl -ksf https://localhost:3443/api/healthz && break
+            sleep 1
+          done
+          curl -ksf https://localhost:3443/api/healthz
       - id: pw
         run: echo "version=$(pnpm --filter @insmartfix/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: pw-cache
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
       - if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter @insmartfix/web exec playwright install --with-deps chromium webkit
+        run: pnpm --filter @insmartfix/web exec playwright install --with-deps ${{ matrix.browser }}
       - if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @insmartfix/web exec playwright install-deps chromium webkit
-      # Full suite on all projects. Visual-regression specs (toHaveScreenshot, light + dark) join
-      # this run as they land in M4; baselines are approved at G2 (TEST_PLAN §8.5).
-      - name: Playwright full suite (Pixel 7, iPhone 14, desktop)
-        run: pnpm --filter @insmartfix/web exec playwright test --update-snapshots=none
+        run: pnpm --filter @insmartfix/web exec playwright install-deps ${{ matrix.browser }}
+      # Three phases, each on a freshly reset and seeded stack, because a stack has only a few live
+      # offers and the specs use them up (see playwright.stack.config.ts). The smoke goes first:
+      # it is the gate. Every phase runs even if an earlier one failed.
+      - name: Smoke flow (login, inbox, open, accept, arrive, complete)
+        working-directory: apps/web
+        env:
+          PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/smoke.json
+          PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-smoke
+        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep @ring-smoke --update-snapshots=none
+      - name: Reset the stack (read phase)
+        if: ${{ !cancelled() }}
+        run: apps/web/e2e-stack/stack.sh reset
+      - name: Full suite, read phase (every web T-ID that only reads, and job detail)
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        env:
+          E2E_PHASE: read
+          PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/read.json
+          PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-read
+        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep-invert @ring-smoke --update-snapshots=none
+      - name: Reset the stack (mutating phase)
+        if: ${{ !cancelled() }}
+        run: apps/web/e2e-stack/stack.sh reset
+      - name: Full suite, mutating phase (decline, lifecycle, completion, account)
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        env:
+          E2E_PHASE: mutating
+          PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/mutating.json
+          PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-mutating
+        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep-invert @ring-smoke --update-snapshots=none
+      - name: Summary (failed, flaky and skipped tests)
+        if: ${{ !cancelled() }}
+        run: |
+          echo "## ${{ matrix.project }}" >> "$GITHUB_STEP_SUMMARY"
+          node apps/web/e2e-stack/skip-report.mjs pw-results/smoke.json pw-results/read.json pw-results/mutating.json >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
-        run: docker compose -f infra/docker-compose.yml logs --no-color --tail 300
+        run: |
+          docker compose -f infra/docker-compose.yml logs --no-color --tail 300
+          cat "$RUNNER_TEMP/tls-proxy.log" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: playwright-nightly-report
-          path: apps/web/playwright-report
+          name: playwright-nightly-${{ matrix.project }}
+          path: pw-results
           if-no-files-found: ignore
 
   android:
