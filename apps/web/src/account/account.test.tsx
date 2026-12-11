@@ -227,7 +227,7 @@ describe('T-ACCT-1 + T-AUTH-13: sign out (FR-8.1, D11)', () => {
     await user.click(await screen.findByTestId('signout-confirm'));
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/login?notice=wipe-failed'));
     expect(ls.getItem(SESSION_KEY)).toBe('u1');
-    expect(ls.getItem(WIPE_PENDING_KEY)).toBe('u1');
+    expect(JSON.parse(ls.getItem(WIPE_PENDING_KEY)!)).toEqual(['u1']);
     // /login finishes it (storage is healthy again): nothing of u1 remains, u10 is untouched.
     seed();
     resetDraftStoreForTests(null);
@@ -473,7 +473,7 @@ describe('T-ACCT-1: sign-out and user switch leave no queue, photo blob, draft o
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/login?notice=wipe-failed'));
     // Everything else was still wiped; the failed part is retried when /login opens.
     expect(keysFor('u1')).toEqual([]);
-    expect(ls.getItem(WIPE_PENDING_KEY)).toBe('u1');
+    expect(JSON.parse(ls.getItem(WIPE_PENDING_KEY)!)).toEqual(['u1']);
   });
 
   it('a different user signing in wipes the previous user: no queue, no photo blobs, no drafts, no cached packets', async () => {

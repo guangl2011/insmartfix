@@ -49,14 +49,24 @@ export async function wipeUserData(
 ): Promise<void> {
   const steps = [
     () => wipeDraftsForUser(userId),
-    // The live queue instance (in-flight send, in-memory state) and the stored photos.
-    () => wipeLiveQueue(userId),
     // Belt and braces for drafts the shared store did not know about (another tab, an older build).
     () => deleteKeys(storage, draftKey(userId, '')),
     () => deleteKeys(storage, detailCachePrefix(userId)),
-    // The exact queue key plus `:`-suffixed copies. A bare prefix would also match another user's
-    // key (`queue:u1` vs `queue:u10`).
-    () => deleteKeys(storage, `${queueKey(userId)}:`, queueKey(userId)),
+    // In ORDER: first every queue instance of this user (live, or retired and still finishing a
+    // request) is stopped and waited for, and the stored photos go; only then are the persisted
+    // queue keys deleted. Run side by side, a late response could write the queue back after it.
+    // The key delete takes the exact queue key plus `:`-suffixed copies; a bare prefix would also
+    // match another user's key (`queue:u1` vs `queue:u10`).
+    async () => {
+      let first: unknown;
+      try {
+        await wipeLiveQueue(userId);
+      } catch (e) {
+        first = e;
+      }
+      await deleteKeys(storage, `${queueKey(userId)}:`, queueKey(userId));
+      if (first) throw first;
+    },
   ];
   const results = await Promise.allSettled(steps.map((step) => step()));
   const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
@@ -73,12 +83,38 @@ export function clearSessionMarker(storage: StoragePort = createLocalStorage()) 
   return storage.delete(SESSION_KEY);
 }
 
-export function readPendingWipe(storage: StoragePort = createLocalStorage()) {
-  return storage.get(WIPE_PENDING_KEY);
+/** The users whose sign-out wipe failed, in order. A second failure never overwrites the first. */
+export async function readPendingWipes(
+  storage: StoragePort = createLocalStorage(),
+): Promise<string[]> {
+  const raw = await storage.get(WIPE_PENDING_KEY);
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) return parsed.filter((v): v is string => typeof v === 'string');
+    // An older build stored the bare id, which can itself parse as JSON (digits, true, null).
+    return [typeof parsed === 'string' ? parsed : raw];
+  } catch {
+    return [raw]; // an older build stored the bare user id
+  }
 }
-export function markPendingWipe(userId: string, storage: StoragePort = createLocalStorage()) {
-  return storage.set(WIPE_PENDING_KEY, userId);
+async function writePendingWipes(storage: StoragePort, ids: string[]) {
+  if (ids.length === 0) await storage.delete(WIPE_PENDING_KEY);
+  else await storage.set(WIPE_PENDING_KEY, JSON.stringify(ids));
 }
-export function clearPendingWipe(storage: StoragePort = createLocalStorage()) {
-  return storage.delete(WIPE_PENDING_KEY);
+export async function markPendingWipe(userId: string, storage: StoragePort = createLocalStorage()) {
+  const ids = await readPendingWipes(storage);
+  if (!ids.includes(userId)) await writePendingWipes(storage, [...ids, userId]);
+}
+/** Removes one user from the list (their wipe finished, or they signed in again). */
+export async function clearPendingWipe(
+  userId: string,
+  storage: StoragePort = createLocalStorage(),
+) {
+  const ids = await readPendingWipes(storage);
+  if (ids.includes(userId))
+    await writePendingWipes(
+      storage,
+      ids.filter((i) => i !== userId),
+    );
 }

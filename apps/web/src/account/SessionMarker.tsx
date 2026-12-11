@@ -4,7 +4,7 @@ import { useMe } from '../shell/IdentityProvider';
 import {
   clearPendingWipe,
   markPendingWipe,
-  readPendingWipe,
+  readPendingWipes,
   readSessionMarker,
   wipeUserData,
   writeSessionMarker,
@@ -23,7 +23,7 @@ export function SessionMarker() {
       try {
         const previous = await readSessionMarker();
         // This user is signed in again: a stale sign-out retry for them must never wipe new work.
-        if ((await readPendingWipe()) === userId) await clearPendingWipe();
+        if ((await readPendingWipes()).includes(userId)) await clearPendingWipe(userId);
         if (previous && previous !== userId) {
           // A failed wipe is remembered (before the marker is overwritten) so /login retries it.
           await wipeUserData(previous).catch(() => markPendingWipe(previous).catch(() => {}));
@@ -50,14 +50,14 @@ export function PendingWipe() {
   useEffect(() => {
     void (async () => {
       try {
-        const userId = await readPendingWipe();
-        if (!userId) return;
-        const done = await wipeUserData(userId).then(
-          () => true,
-          () => false,
-        );
-        // Clear on success even if the page has unmounted (StrictMode, fast sign-in).
-        if (done && (await readPendingWipe()) === userId) await clearPendingWipe();
+        for (const userId of await readPendingWipes()) {
+          const done = await wipeUserData(userId).then(
+            () => true,
+            () => false,
+          );
+          // Clear on success even if the page has unmounted (StrictMode, fast sign-in).
+          if (done) await clearPendingWipe(userId);
+        }
       } catch {
         /* storage blocked: nothing is cached either */
       }

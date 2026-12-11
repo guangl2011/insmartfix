@@ -342,6 +342,50 @@ describe('offline queue (FR-7.3, FR-7.7, NFR-5)', () => {
     expect(t.server.calibrations()).toBe(1);
   });
 
+  it('resume() after a 401 pause sends again (it is an external trigger)', async () => {
+    const t = setup();
+    t.server.faults.push({ status: 401 });
+    await t.queue.enqueueCompletion(WO, REPORT, []);
+    await t.queue.flush();
+    expect(t.ofType('auth_required')).toHaveLength(1);
+    expect(t.server.calibrations()).toBe(0);
+    await t.queue.resume();
+    expect(t.server.calibrations()).toBe(1);
+  });
+
+  it('pause() holds even over a 401 pause: flush and reconnects do nothing until resume()', async () => {
+    const t = setup();
+    t.server.faults.push({ status: 401 });
+    await t.queue.enqueueCompletion(WO, REPORT, []);
+    await t.queue.flush(); // 401: paused for auth
+    await t.queue.pause(); // sign-out started
+    t.vis.set(false);
+    t.vis.set(true);
+    await t.queue.flush();
+    expect(t.server.calibrations()).toBe(0);
+    await t.queue.resume(); // logout failed: back to normal, the report goes out
+    expect(t.server.calibrations()).toBe(1);
+  });
+
+  it('a 401 that arrives while paused changes nothing: the queue stays held', async () => {
+    const t = setup({ online: false });
+    t.server.faults.push({ status: 401 });
+    await t.queue.enqueueCompletion(WO, REPORT, []);
+    t.net.set(true);
+    const release = t.server.hold();
+    void t.queue.flush();
+    await flushMicrotasks();
+    const pausing = t.queue.pause(); // the request is in flight
+    release(); // ...and answers 401
+    await pausing;
+    t.net.set(false);
+    t.net.set(true);
+    await flushMicrotasks();
+    expect(t.server.calibrations()).toBe(0);
+    await t.queue.resume();
+    expect(t.server.calibrations()).toBe(1);
+  });
+
   it('re-queuing an unsent completion updates it in place; a sent one keeps its key and body', async () => {
     const t = setup({ online: false });
     const a = await t.queue.enqueueCompletion(WO, REPORT, []);
@@ -391,6 +435,58 @@ describe('offline queue (FR-7.3, FR-7.7, NFR-5)', () => {
     await t.queue.clearAll();
     expect(t.storage.data.has(queueKey(USER))).toBe(false);
     await t.queue.flush(); // a disposed queue never sends again
+    expect(t.server.calls).toHaveLength(1);
+  });
+
+  it('a disposed queue writes nothing when its in-flight send returns (a wiped queue stays wiped)', async () => {
+    for (const kind of ['photo', 'completion'] as const) {
+      const t = setup({ online: false });
+      if (kind === 'photo') await t.queue.enqueuePhoto(WO, 'file-a');
+      else await t.queue.enqueueCompletion(WO, REPORT, []);
+      t.net.set(true);
+      const release = t.server.hold();
+      const flushing = t.queue.flush();
+      await flushMicrotasks();
+      const disposing = t.queue.dispose(); // user switch: the old queue is disposed mid send
+      t.storage.data.delete(queueKey(USER)); // the wipe of that user's data runs now
+      release();
+      await disposing;
+      await flushing;
+      expect(t.server.calls).toHaveLength(1);
+      expect(t.storage.data.has(queueKey(USER))).toBe(false); // the late response did not resurrect it
+      expect(t.ofType('completed')).toEqual([]);
+    }
+  });
+
+  it('pause stops sending until resume, and no connectivity event or flush undoes it', async () => {
+    const t = setup({ online: false });
+    await t.queue.enqueueCompletion(WO, REPORT, []);
+    await t.queue.pause();
+    t.net.set(true);
+    t.queue.start();
+    await t.queue.flush();
+    await flushMicrotasks();
+    expect(t.server.calls).toHaveLength(0);
+    await t.queue.resume();
+    expect(t.server.calls).toHaveLength(1);
+  });
+
+  it('pause waits for the request in flight; resume after dispose stays stopped', async () => {
+    const t = setup({ online: false });
+    await t.queue.enqueueCompletion(WO, REPORT, []);
+    t.net.set(true);
+    const release = t.server.hold();
+    void t.queue.flush();
+    await flushMicrotasks();
+    let paused = false;
+    const pausing = t.queue.pause().then(() => (paused = true));
+    await flushMicrotasks();
+    expect(paused).toBe(false);
+    release();
+    await pausing;
+    expect(paused).toBe(true);
+    await t.queue.dispose();
+    await t.queue.resume();
     expect(t.server.calls).toHaveLength(1);
   });
 
