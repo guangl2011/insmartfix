@@ -64,6 +64,9 @@ describe('T-WO-1: DecisionSummaryCard (FR-3.2)', () => {
     render(<DecisionSummaryCard decision={decision} now={NOW} />);
     const toggle = screen.getByTestId('decision-evidence-toggle');
     expect(toggle).toHaveTextContent('Based on 3 recent events + 2 active insights');
+    // NFR-4: one teal per view. The confidence line is neutral and underlined, not teal.
+    expect(toggle.className).not.toMatch(/brand/);
+    expect(toggle).toHaveClass('underline', 'text-primary');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('decision-evidence')).not.toBeVisible();
     await user.click(toggle);
@@ -197,6 +200,13 @@ describe('T-WO-5: StickyActionBar (FR-3.7)', () => {
     expect(screen.getByTestId('action-primary')).toBeDisabled();
     rerender(<StickyActionBar label="Accept" disabled onPrimary={() => {}} />);
     expect(screen.getByTestId('action-primary')).toBeDisabled();
+  });
+
+  it('a neutral action is not the brand primary (design 7.1)', () => {
+    render(<StickyActionBar label="Sign out" tone="neutral" onPrimary={() => {}} />);
+    const bar = screen.getByTestId('action-bar');
+    expect(bar.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+    expect(screen.getByTestId('action-primary')).toHaveAttribute('data-variant', 'secondary');
   });
 });
 

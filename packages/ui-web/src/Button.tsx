@@ -24,7 +24,7 @@ const VARIANTS: Record<ButtonVariant, string> = {
   primary:
     'bg-brand text-on-brand text-action hover:bg-brand-pressed active:bg-brand-pressed disabled:bg-border-strong disabled:text-text-primary',
   secondary:
-    'bg-surface-2 text-primary text-action border border-border-input hover:bg-surface-1 active:bg-surface-1',
+    'bg-surface-2 text-primary text-action border border-border-input hover:bg-surface-1 active:bg-surface-1 disabled:bg-border-strong disabled:text-text-primary disabled:border-transparent',
   quiet: 'bg-transparent text-primary text-body-strong underline-offset-4 hover:underline',
 };
 

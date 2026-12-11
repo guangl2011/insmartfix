@@ -114,7 +114,10 @@ describe('T-INBOX-2: OfferCard anatomy (FR-2.3)', () => {
     // the card link stays usable offline: no aria-disabled on the card or the link
     expect(screen.getByTestId(`offer-${offer.wo_id}`)).not.toHaveAttribute('aria-disabled');
     expect(screen.getByRole('link')).toBeEnabled();
-    expect(screen.getByTestId(`offer-${offer.wo_id}`)).toHaveClass('opacity-85');
+    // T-A11Y-1 (NFR-3): dim by surface, never by whole-card opacity (it fails AA contrast).
+    const card = screen.getByTestId(`offer-${offer.wo_id}`);
+    expect(card).toHaveClass('bg-surface-1');
+    expect(card.className).not.toMatch(/opacity-/);
   });
 
   it('T-ERGO-1: the card link is a >= 44 px target; axe is clean', async () => {

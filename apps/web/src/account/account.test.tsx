@@ -121,11 +121,27 @@ describe('T-ACCT-1: Account shows identity (FR-8.1)', () => {
     expect(await axeViolations(document.body)).toEqual([]);
   });
 
-  it('one brand primary, in the sticky action bar', () => {
+  it('Sign out is neutral, not the brand primary (design 7.1, NFR-4)', () => {
     setup();
-    const primaries = document.querySelectorAll('[data-variant="primary"]');
-    expect(primaries).toHaveLength(1);
-    expect(screen.getByTestId('action-bar')).toContainElement(primaries[0] as HTMLElement);
+    expect(document.querySelectorAll('[data-variant="primary"]')).toHaveLength(0);
+    const out = screen.getByTestId('action-primary');
+    expect(out).toHaveAttribute('data-variant', 'secondary');
+    expect(screen.getByTestId('action-bar')).toContainElement(out);
+  });
+
+  it('shows a short Contractor ID instead of a raw UUID', () => {
+    setup({
+      me: {
+        user_id: 'u1',
+        name: 'Marco',
+        role: 'contractor',
+        tenant_id: 't',
+        contractor_id: '3f2b8c1e-9a4d-4e7b-8c55-0123456789ab',
+      },
+    });
+    const badge = screen.getByTestId('account-badge');
+    expect(badge).toHaveTextContent('Contractor ID 3f2b8c1e');
+    expect(badge).not.toHaveTextContent('9a4d');
   });
 
   it('offline: still shows the cached identity; Sign out is held with a reason', () => {

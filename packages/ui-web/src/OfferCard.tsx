@@ -55,8 +55,10 @@ export function OfferCard({
       // aria-disabled ancestor makes assistive tech and automation treat that link as disabled.
       data-dimmed={dimmed || undefined}
       className={cx(
-        'flex flex-col gap-3 rounded-lg border border-border bg-surface-2 p-4',
-        dimmed && 'opacity-85',
+        'flex flex-col gap-3 rounded-lg border border-border p-4',
+        // Offline dims by surface only: whole-card opacity blends text toward the page and fails
+        // AA contrast (T-A11Y-1), while the muted surface keeps every text token at full strength.
+        dimmed ? 'bg-surface-1' : 'bg-surface-2',
         className,
       )}
     >

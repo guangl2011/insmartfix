@@ -73,7 +73,7 @@ export function DecisionSummaryCard({ decision, now, className }: DecisionSummar
             aria-controls={evidenceId}
             onClick={() => setOpen((o) => !o)}
             className={cx(
-              'min-h-tap self-start rounded-sm bg-transparent p-0 text-left text-body-strong text-brand-text',
+              'min-h-tap self-start rounded-sm bg-transparent p-0 text-left text-body-strong text-primary underline underline-offset-4',
               focusRing,
             )}
           >

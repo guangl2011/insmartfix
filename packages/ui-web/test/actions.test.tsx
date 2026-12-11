@@ -51,6 +51,17 @@ describe('AcceptDeclineActions (FR-4.1)', () => {
     expect(screen.getByTestId('offer-w1-accept')).toBeDisabled();
     expect(screen.getByTestId('offer-w1-decline')).toBeDisabled();
   });
+
+  it('read-only looks the same for the primary and the secondary Accept (NFR-3)', () => {
+    const { rerender } = render(<AcceptDeclineActions {...base} primary disabled />);
+    const primary = screen.getByTestId('offer-w1-accept').className;
+    rerender(<AcceptDeclineActions {...base} primary={false} disabled />);
+    const secondary = screen.getByTestId('offer-w1-accept').className;
+    for (const c of ['disabled:bg-border-strong', 'disabled:text-text-primary']) {
+      expect(primary).toContain(c);
+      expect(secondary).toContain(c);
+    }
+  });
 });
 
 describe('T-DEC-1: DeclineSheet (FR-4.2)', () => {
