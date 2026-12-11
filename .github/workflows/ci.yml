@@ -276,6 +276,8 @@ jobs:
         run: |
           shellcheck -x infra/deploy/*.sh
           infra/deploy/selftest.sh
+      - name: Security check scripts · self-test (M6-T7)
+        run: python3 -I infra/security/test_checks.py
 
   e2e-smoke:
     name: Web E2E smoke · Playwright vs compose stack over https
