@@ -240,11 +240,46 @@ export async function handleLogin(request: Request, deps: ProxyDeps = {}): Promi
   }
 }
 
-/** `POST /api/auth/logout`: clear the cookie. (The upstream revocation call is M4-T11.) */
-export function handleLogout(request: Request): Response {
+const LOGOUT_TIMEOUT_MS = 5_000;
+/** `1` when the API confirmed the token is dead, `0` when it could not be reached (it then runs to its expiry). */
+export const REVOKED_HEADER = 'x-ifx-revoked'; // keep in sync with src/account/notices.ts
+
+/**
+ * `POST /api/auth/logout` (FR-8.1, T-AUTH-13, D11): revoke the token upstream FIRST, while the
+ * cookie still holds it, then clear the cookie. The revocation is best effort: if the API is
+ * unreachable or refuses, the cookie is still cleared (a user must never be trapped signed in)
+ * and the token simply runs to its own expiry (the response says so in `x-ifx-revoked: 0` and the
+ * login page tells the user, mirroring the mobile 'notRevoked' notice). The browser can only drop an httpOnly cookie through
+ * this response, so the client wipes local data only after it gets the 204.
+ */
+export async function handleLogout(request: Request, deps: ProxyDeps = {}): Promise<Response> {
   if (!isSameOriginMutation(request.headers, publicOrigin(request))) return forbiddenOrigin();
+  const token = readSessionToken(request.headers.get('cookie'));
+  // Nothing to revoke without a session; a 401 means the token was already dead, which is what
+  // logout wanted.
+  let revoked = !token;
+  if (token) {
+    try {
+      const upstream = await (deps.upstream ?? getUpstream)();
+      const res = await upstream.fetch(`${upstream.baseUrl}/v1/auth/logout`, {
+        method: 'POST',
+        headers: forwardHeaders(request.headers, token),
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+      });
+      revoked = res.ok || res.status === 401;
+    } catch {
+      /* best effort: see above */
+    }
+  }
   return new Response(null, {
     status: 204,
-    headers: { ...NO_STORE, 'set-cookie': serializeCookie(clearedCookie()) },
+    headers: {
+      ...NO_STORE,
+      // Lets the screen tell the user when the server could not end the session everywhere.
+      [REVOKED_HEADER]: revoked ? '1' : '0',
+      'set-cookie': serializeCookie(clearedCookie()),
+    },
   });
 }

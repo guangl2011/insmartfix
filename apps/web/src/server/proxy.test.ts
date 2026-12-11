@@ -106,16 +106,58 @@ describe('POST /api/auth/login', () => {
 });
 
 describe('POST /api/auth/logout', () => {
-  it('clears the cookie', () => {
-    const res = handleLogout(post('/api/auth/logout', {}));
+  it('clears the cookie', async () => {
+    const res = await handleLogout(post('/api/auth/logout', {}), deps);
     expect(res.status).toBe(204);
     expect(res.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    expect(seen).toHaveLength(0); // no session, nothing to revoke
   });
-  it('T-AUTH-17: refuses a cross-site logout', () => {
-    const res = handleLogout(
+
+  it('T-AUTH-13: revokes the token upstream with the cookie bearer, then clears the cookie', async () => {
+    const { token } = await login();
+    const out = await handleLogout(authed('/api/auth/logout', token, { method: 'POST' }), deps);
+    expect(out.status).toBe(204);
+    expect(out.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    expect(out.headers.get('x-ifx-revoked')).toBe('1');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]!.url).toBe(`${API}/v1/auth/logout`);
+    expect(seen[0]!.method).toBe('POST');
+    expect(seen[0]!.headers.get('authorization')).toBe(`Bearer ${token}`);
+    // The old token is dead server-side, not just forgotten by the browser (D11).
+    const after = await handleProxy(authed('/api/v1/me/schedule', token), deps);
+    expect(after.status).toBe(401);
+  });
+
+  it('T-AUTH-13: still clears the cookie when the API is unreachable or refuses', async () => {
+    const { token } = await login();
+    const down = async (): Promise<Upstream> => ({
+      baseUrl: API,
+      fetch: () => Promise.reject(new TypeError('network')),
+    });
+    const res = await handleLogout(authed('/api/auth/logout', token, { method: 'POST' }), {
+      upstream: down,
+    });
+    expect(res.status).toBe(204);
+    expect(res.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    expect(res.headers.get('x-ifx-revoked')).toBe('0'); // the user is told
+    const unavailable = async (): Promise<Upstream> => ({
+      baseUrl: API,
+      fetch: async () => new Response(null, { status: 503 }),
+    });
+    const res2 = await handleLogout(authed('/api/auth/logout', token, { method: 'POST' }), {
+      upstream: unavailable,
+    });
+    expect(res2.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    expect(res2.headers.get('x-ifx-revoked')).toBe('0');
+  });
+
+  it('T-AUTH-17: refuses a cross-site logout', async () => {
+    const res = await handleLogout(
       post('/api/auth/logout', {}, { origin: 'http://evil.test', 'sec-fetch-site': 'cross-site' }),
+      deps,
     );
     expect(res.status).toBe(403);
+    expect(seen).toHaveLength(0);
   });
 });
 
@@ -277,8 +319,10 @@ describe('T-AUTH-17: body limits and public origin', () => {
     vi.stubEnv('APP_ORIGIN', 'https://app.example.test/');
     try {
       const ok = post('/api/auth/logout', {}, { origin: 'https://app.example.test' });
-      expect(handleLogout(ok).status).toBe(204);
-      expect(handleLogout(post('/api/auth/logout', {}, { origin: ORIGIN })).status).toBe(403);
+      expect((await handleLogout(ok, deps)).status).toBe(204);
+      expect(
+        (await handleLogout(post('/api/auth/logout', {}, { origin: ORIGIN }), deps)).status,
+      ).toBe(403);
     } finally {
       vi.unstubAllEnvs();
     }
@@ -335,28 +379,35 @@ describe('T-AUTH-17: the public origin behind the standalone image', () => {
   const standalone = (headers: Record<string, string>) =>
     new Request('http://0.0.0.0:3000/api/auth/logout', { method: 'POST', headers });
 
-  it('uses the Host the browser sent, not the bind address, so real same-origin writes pass', () => {
-    const res = handleLogout(
+  it('uses the Host the browser sent, not the bind address, so real same-origin writes pass', async () => {
+    const res = await handleLogout(
       standalone({
         host: 'localhost:3000',
         origin: 'http://localhost:3000',
         'sec-fetch-site': 'same-origin',
       }),
+      deps,
     );
     expect(res.status).toBe(204);
   });
 
-  it('still refuses a cross-site Origin against the real Host', () => {
-    const res = handleLogout(
+  it('still refuses a cross-site Origin against the real Host', async () => {
+    const res = await handleLogout(
       standalone({
         host: 'localhost:3000',
         origin: 'http://evil.test',
         'sec-fetch-site': 'cross-site',
       }),
+      deps,
     );
     expect(res.status).toBe(403);
     expect(
-      handleLogout(standalone({ host: 'localhost:3000', origin: 'http://localhost:3001' })).status,
+      (
+        await handleLogout(
+          standalone({ host: 'localhost:3000', origin: 'http://localhost:3001' }),
+          deps,
+        )
+      ).status,
     ).toBe(403);
   });
 
@@ -440,8 +491,8 @@ describe('T-AUTH-17: the public origin behind the standalone image', () => {
       },
     ],
   ])('refused (403): %s', (_name, headers) => {
-    it('logout', () => {
-      expect(handleLogout(standalone(headers)).status).toBe(403);
+    it('logout', async () => {
+      expect((await handleLogout(standalone(headers), deps)).status).toBe(403);
     });
   });
 
