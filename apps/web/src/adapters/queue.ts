@@ -31,6 +31,8 @@ export function createQueueTransport(
   api: ApiClient,
   photos: PhotoStore,
   userId: string,
+  /** False once the queue is retired (sign-out, user switch): no further request may start. */
+  isActive: () => boolean = () => true,
 ): QueueTransport {
   return {
     async uploadPhoto({ woId, localId, idempotencyKey }) {
@@ -38,6 +40,8 @@ export function createQueueTransport(
         // The stored file is gone (cleared storage): not retryable, so the queue dead-letters it.
         throw Object.assign(new Error('Photo is no longer on this device'), { status: 410 });
       });
+      // The read is async: the queue may have been retired meanwhile (a different user signed in).
+      if (!isActive()) throw new Error('Queue stopped');
       // Client guard (the server re-checks): a JPEG of a sane size, else a non-retryable 415.
       if (blob.type !== 'image/jpeg' || blob.size === 0 || blob.size > MAX_PHOTO_BYTES)
         throw Object.assign(new Error('Unsupported photo'), { status: 415 });

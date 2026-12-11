@@ -30,9 +30,29 @@ interface Live {
   /** How many mounted components want the queue running (screen + runner); one `start()`. */
   users: number;
   stop: (() => void) | null;
+  /** Set once the queue is retired: its transport must not start another request. */
+  retired: boolean;
 }
 
 let live: Live | null = null;
+/**
+ * Queues that were retired (sign-out, user switch) and may still have a request in flight. A wipe
+ * waits for these, so a late response cannot write the user's queue back after the wipe.
+ */
+const retiring = new Set<{ l: Live; done: Promise<void> }>();
+
+/** Stops a queue for good; resolves when its request in flight has settled. */
+function retire(l: Live): Promise<void> {
+  l.retired = true;
+  l.offPhotos();
+  l.stop?.();
+  l.stop = null;
+  const done = l.queue.dispose().catch(() => {});
+  const entry = { l, done };
+  retiring.add(entry);
+  void done.then(() => retiring.delete(entry));
+  return done;
+}
 
 function create(
   userId: string,
@@ -43,7 +63,7 @@ function create(
   const queue = createOfflineQueue({
     userId,
     storage: deps.storage ?? createLocalStorage(),
-    transport: createQueueTransport(createBrowserApi(deps.api), photos, userId),
+    transport: createQueueTransport(createBrowserApi(deps.api), photos, userId, () => !l.retired),
     connectivity: ports.connectivity,
     visibility: ports.visibility,
     // The draft is cleared only after the server confirmed the completion (FR-7.2).
@@ -55,7 +75,8 @@ function create(
   const offPhotos = queue.subscribe((e) => {
     if (e.type === 'completed') void photos.removeForWorkOrder(userId, e.woId).catch(() => {});
   });
-  return { userId, queue, photos, offPhotos, users: 0, stop: null };
+  const l: Live = { userId, queue, photos, offPhotos, users: 0, stop: null, retired: false };
+  return l;
 }
 
 /**
@@ -69,7 +90,12 @@ export function getLiveQueue(
 ): { queue: OfflineQueue; photos: PhotoStore } {
   // A server render must never leave a process-wide queue behind (it would outlive the request).
   if (typeof window === 'undefined') return create(userId, ports, deps);
-  if (live && live.userId !== userId) void disposeLiveQueue();
+  if (live && live.userId !== userId) {
+    // The old user's queue is retired, and tracked, so their wipe waits for its request in flight.
+    const old = live;
+    live = null;
+    void retire(old);
+  }
   live ??= create(userId, ports, deps);
   return live;
 }
@@ -79,10 +105,21 @@ export async function disposeLiveQueue(): Promise<void> {
   const l = live;
   live = null;
   if (!l) return;
-  l.offPhotos();
-  l.stop?.();
-  l.stop = null;
-  await l.queue.dispose();
+  await retire(l);
+}
+
+/**
+ * Sign-out step 0: stops the user's queue sending BEFORE the logout request, so nothing goes out
+ * while the session is being ended. Returns `resume`, to call if the logout fails and the user
+ * stays signed in.
+ */
+export async function pauseLiveQueue(userId: string): Promise<() => void> {
+  const l = live?.userId === userId ? live : null;
+  if (!l) return () => {};
+  await l.queue.pause().catch(() => {});
+  return () => {
+    void l.queue.resume().catch(() => {});
+  };
 }
 
 /**
@@ -105,6 +142,7 @@ export function resetLiveQueueForTests(): void {
   live?.offPhotos();
   live?.stop?.();
   live = null;
+  retiring.clear();
 }
 
 /** The user's queue, started (flushes on reconnect and when the tab is visible again). */
@@ -140,12 +178,19 @@ export function useLiveQueue(userId: string, deps: LiveQueueDeps = {}) {
  * nothing is sent or written back; the user's stored photos are deleted either way.
  */
 export async function wipeLiveQueue(userId: string): Promise<void> {
-  const l = live?.userId === userId ? live : null;
-  const photos = l?.photos ?? getPhotoStore();
-  const results = await Promise.allSettled([
-    l ? l.queue.clearAll().then(() => disposeLiveQueue()) : Promise.resolve(),
-    photos.removeAll(userId),
-  ]);
+  // Every instance of this user: the live one and any retired one still finishing a request
+  // (a user switch retires the old queue without waiting for it).
+  const targets = new Set<Live>();
+  if (live?.userId === userId) targets.add(live);
+  for (const e of retiring) if (e.l.userId === userId) targets.add(e.l);
+  const photos = [...targets][0]?.photos ?? getPhotoStore();
+  const steps = [...targets].map(async (l) => {
+    if (l === live)
+      await disposeLiveQueue(); // stop new sends first
+    else await [...retiring].find((e) => e.l === l)?.done; // wait for the one in flight
+    await l.queue.clearAll(); // then forget everything it held
+  });
+  const results = await Promise.allSettled([...steps, photos.removeAll(userId)]);
   const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
   if (failed) throw failed.reason;
 }

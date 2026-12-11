@@ -394,6 +394,58 @@ describe('offline queue (FR-7.3, FR-7.7, NFR-5)', () => {
     expect(t.server.calls).toHaveLength(1);
   });
 
+  it('a disposed queue writes nothing when its in-flight send returns (a wiped queue stays wiped)', async () => {
+    for (const kind of ['photo', 'completion'] as const) {
+      const t = setup({ online: false });
+      if (kind === 'photo') await t.queue.enqueuePhoto(WO, 'file-a');
+      else await t.queue.enqueueCompletion(WO, REPORT, []);
+      t.net.set(true);
+      const release = t.server.hold();
+      const flushing = t.queue.flush();
+      await flushMicrotasks();
+      const disposing = t.queue.dispose(); // user switch: the old queue is disposed mid send
+      t.storage.data.delete(queueKey(USER)); // the wipe of that user's data runs now
+      release();
+      await disposing;
+      await flushing;
+      expect(t.server.calls).toHaveLength(1);
+      expect(t.storage.data.has(queueKey(USER))).toBe(false); // the late response did not resurrect it
+      expect(t.ofType('completed')).toEqual([]);
+    }
+  });
+
+  it('pause stops sending until resume, and no connectivity event or flush undoes it', async () => {
+    const t = setup({ online: false });
+    await t.queue.enqueueCompletion(WO, REPORT, []);
+    await t.queue.pause();
+    t.net.set(true);
+    t.queue.start();
+    await t.queue.flush();
+    await flushMicrotasks();
+    expect(t.server.calls).toHaveLength(0);
+    await t.queue.resume();
+    expect(t.server.calls).toHaveLength(1);
+  });
+
+  it('pause waits for the request in flight; resume after dispose stays stopped', async () => {
+    const t = setup({ online: false });
+    await t.queue.enqueueCompletion(WO, REPORT, []);
+    t.net.set(true);
+    const release = t.server.hold();
+    void t.queue.flush();
+    await flushMicrotasks();
+    let paused = false;
+    const pausing = t.queue.pause().then(() => (paused = true));
+    await flushMicrotasks();
+    expect(paused).toBe(false);
+    release();
+    await pausing;
+    expect(paused).toBe(true);
+    await t.queue.dispose();
+    await t.queue.resume();
+    expect(t.server.calls).toHaveLength(1);
+  });
+
   it('clearAll waits for the request in flight and leaves storage empty', async () => {
     const t = setup({ online: false });
     await t.queue.enqueueCompletion(WO, REPORT, []);

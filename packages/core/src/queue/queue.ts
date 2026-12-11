@@ -62,6 +62,13 @@ export interface OfflineQueue {
   /** Drops an item; a discarded photo is also dropped from its WO's completion. */
   discard(itemId: string): Promise<void>;
   /**
+   * Stops sending until `resume()` (sign-out has started but may still fail, e.g. the logout request):
+   * nothing new is sent, and the returned promise settles when the request already in flight has.
+   */
+  pause(): Promise<void>;
+  /** Undoes `pause()` and flushes. A disposed queue stays stopped. */
+  resume(): Promise<void>;
+  /**
    * Stops the queue for good (sign-out): no new flush starts, a running pass sends nothing more
    * after the request already in flight, and the returned promise settles when it has stopped.
    */
@@ -124,6 +131,8 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   let flushing: Promise<void> | null = null;
   let again = false;
   let paused = false;
+  /** Set by `pause()`: unlike `paused` (a 401), no connectivity event or flush clears it. */
+  let halted = false;
   /** Set by `dispose`: nothing is ever sent again by this instance. */
   let disposed = false;
   let timer: TimerHandle | undefined;
@@ -158,6 +167,9 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
 
   /** Persists the state; callers await it before any network call that depends on it. */
   const save = () => {
+    // A disposed instance never writes: the user it belongs to is gone (sign-out, user switch), and
+    // a late write would put their queue back after it was wiped.
+    if (disposed) return Promise.resolve();
     const body = JSON.stringify(state);
     writes = writes.catch(() => {}).then(() => o.storage.set(key, body));
     const done = writes;
@@ -205,7 +217,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
       item.status = 'dead';
     }
     // The item may have been discarded or replaced while it was in flight.
-    if (state.items.includes(item)) await save();
+    if (!disposed && state.items.includes(item)) await save();
     if (outcome === 'dead') emit({ type: 'dead', item: clone(item) });
     return outcome;
   }
@@ -226,7 +238,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
     } catch (e) {
       return failed(item, e);
     }
-    if (!state.items.includes(item)) return 'ok'; // discarded or signed out while uploading
+    if (disposed || !state.items.includes(item)) return 'ok'; // discarded, signed out or switched user while uploading
     (state.uploaded[item.woId] ??= {})[item.localId] = photoId;
     remove(item.id);
     await save();
@@ -254,8 +266,8 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
     } catch (e) {
       return failed(item, e);
     }
-    // Signed out / cleared while the request was in flight: leave storage empty, record nothing.
-    if (!state.items.includes(item)) return 'ok';
+    // Signed out / cleared / disposed while the request was in flight: record nothing.
+    if (disposed || !state.items.includes(item)) return 'ok';
     remove(item.id);
     if (!state.items.some((i) => i.woId === item.woId)) delete state.uploaded[item.woId];
     await save();
@@ -272,7 +284,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   function scheduleNext() {
     if (timer !== undefined) clock.clearTimeout(timer);
     timer = undefined;
-    if (paused || disposed || !o.connectivity.isOnline()) return;
+    if (paused || halted || disposed || !o.connectivity.isOnline()) return;
     const next = Math.min(...state.items.filter(due).map((i) => i.nextAttemptAt));
     if (Number.isFinite(next)) {
       timer = clock.setTimeout(
@@ -286,7 +298,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   }
 
   async function pass() {
-    while (!paused && !disposed && o.connectivity.isOnline()) {
+    while (!paused && !halted && !disposed && o.connectivity.isOnline()) {
       const now = clock.now();
       const item = state.items.find((i) => due(i) && i.nextAttemptAt <= now);
       if (!item) break;
@@ -297,7 +309,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
   }
 
   function run(external: boolean): Promise<void> {
-    if (disposed) return Promise.resolve();
+    if (disposed || halted) return Promise.resolve();
     if (external) paused = false;
     if (flushing) {
       again = true;
@@ -309,7 +321,7 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
         do {
           again = false;
           await pass();
-        } while (again && !paused && !disposed);
+        } while (again && !paused && !halted && !disposed);
       } finally {
         flushing = null;
         scheduleNext();
@@ -409,6 +421,16 @@ export function createOfflineQueue(o: OfflineQueueOptions): OfflineQueue {
       }
       await save();
       kick();
+    },
+    async pause() {
+      halted = true;
+      if (timer !== undefined) clock.clearTimeout(timer);
+      timer = undefined;
+      await flushing?.catch(() => {});
+    },
+    async resume() {
+      halted = false;
+      if (!disposed) await run(true);
     },
     async dispose() {
       disposed = true;
