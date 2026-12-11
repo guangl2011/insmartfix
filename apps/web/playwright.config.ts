@@ -23,9 +23,10 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'pixel7', use: { ...devices['Pixel 7'] } },
+    { name: 'pixel7', testIgnore: '**/visual/**', use: { ...devices['Pixel 7'] } },
     {
       name: 'iphone14',
+      testIgnore: '**/visual/**',
       use: {
         ...devices['iPhone 14'],
         ...(iphoneOnChromium
@@ -35,6 +36,19 @@ export default defineConfig({
     },
     {
       name: 'desktop',
+      testIgnore: '**/visual/**',
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+    },
+    // Visual baselines (M6-T3): Chromium only, device scale 1 so the images stay small and
+    // deterministic. The iPhone engine differences are covered by the functional projects.
+    {
+      name: 'visual-mobile',
+      testMatch: '**/visual/**',
+      use: { ...devices['Pixel 7'], deviceScaleFactor: 1 },
+    },
+    {
+      name: 'visual-desktop',
+      testMatch: '**/visual/**',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
     },
   ],
