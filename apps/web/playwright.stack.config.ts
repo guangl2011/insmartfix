@@ -27,6 +27,8 @@ const local = host === 'localhost' || host === '127.0.0.1' || host === '[::1]';
  */
 const READ = /\/(login|auth-bff|nav|inbox|job)\.spec\.ts$/;
 const phase = process.env.E2E_PHASE;
+if (phase && phase !== 'read' && phase !== 'mutating')
+  throw new Error(`E2E_PHASE must be read or mutating, got "${phase}"`);
 
 const engines: Project[] = [
   {

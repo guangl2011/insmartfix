@@ -72,6 +72,9 @@ export function createTlsProxy({ upstream, key, cert }) {
     // Replace, never append, so a client cannot choose what the server believes about the hop.
     headers['x-forwarded-proto'] = 'https';
     headers['x-forwarded-host'] = req.headers.host ?? '';
+    headers['x-forwarded-for'] = req.socket.remoteAddress ?? '';
+    delete headers['forwarded'];
+    delete headers['x-forwarded-port'];
     const out = http.request(
       {
         hostname: target.hostname,

@@ -28,7 +28,7 @@ export async function signInCached(page: Page) {
   if (cached) {
     await page.context().addCookies(cached);
     const probe = await page.request.get('/api/v1/me/schedule');
-    if (probe.status() !== 401) return;
+    if (probe.ok()) return;
     await page.context().clearCookies();
     cached = null;
   }

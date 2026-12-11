@@ -54,13 +54,21 @@ export function render(rows) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const missing = [];
   const rows = process.argv.slice(2).flatMap((f) => {
     try {
       return collect(JSON.parse(readFileSync(f, 'utf8')));
     } catch (e) {
-      console.error(`skip-report: cannot read ${f}: ${e.message}`);
+      missing.push(`${f}: ${e.message}`);
       return [];
     }
   });
   console.log(render(rows));
+  // A phase that crashed before writing its report must not read as a clean run.
+  if (missing.length)
+    console.log(
+      ['#### Missing reports (phase did not finish)', '', ...missing.map((m) => `- ${m}`), ''].join(
+        '\n',
+      ),
+    );
 }

@@ -60,7 +60,7 @@ test.describe('ring smoke', () => {
     let accepted: string | null = null;
     for (const href of hrefs) {
       await page.locator(`a[href="${href}"]`).first().click();
-      await expect(page).toHaveURL(new RegExp(`${href}$`));
+      await expect(page).toHaveURL((u) => u.pathname === new URL(href, u).pathname);
       const primary = page.getByTestId('action-primary');
       // An expired or taken offer may show no action at all: move on to the next one.
       const label = await primary.textContent({ timeout: 10_000 }).catch(() => null);
@@ -70,10 +70,11 @@ test.describe('ring smoke', () => {
           .toHaveText(/Accepted/, { timeout: 10_000 })
           .then(() => true)
           .catch(() => false);
-        if (ok) {
-          accepted = href;
-          break;
-        }
+        // The click went out: an unconfirmed accept must fail the smoke, not move on and accept
+        // a second offer behind a slow first one.
+        expect(ok, 'Accept was sent but the job never showed as Accepted').toBe(true);
+        accepted = href;
+        break;
       }
       await page.goto('/inbox');
       await expect(offers().first()).toBeVisible();

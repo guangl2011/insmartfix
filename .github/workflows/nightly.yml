@@ -78,13 +78,15 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
-      - if: steps.pw-cache.outputs.cache-hit != 'true'
+      # Edge is a system package, not under the cache path: always install it.
+      - if: steps.pw-cache.outputs.cache-hit != 'true' || matrix.browser == 'msedge'
         run: pnpm --filter @insmartfix/web exec playwright install --with-deps ${{ matrix.browser }}
-      - if: steps.pw-cache.outputs.cache-hit == 'true'
+      - if: steps.pw-cache.outputs.cache-hit == 'true' && matrix.browser != 'msedge'
         run: pnpm --filter @insmartfix/web exec playwright install-deps ${{ matrix.browser }}
       # Three phases, each on a freshly reset and seeded stack, because a stack has only a few live
-      # offers and the specs use them up (see playwright.stack.config.ts). The smoke goes first:
-      # it is the gate. Every phase runs even if an earlier one failed.
+      # offers and the specs use them up (see playwright.stack.config.ts). The smoke goes first so
+      # it sees an untouched seed. Every phase runs even if an earlier one failed, and each
+      # reports separately in the summary.
       - name: Smoke flow (login, inbox, open, accept, arrive, complete)
         working-directory: apps/web
         env:
