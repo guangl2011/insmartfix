@@ -82,7 +82,16 @@ test.describe('Work-order detail', () => {
   test('T-WO-6: a job opened online can be read offline from the inbox @smoke', async ({
     page,
     context,
+    browserName,
+    baseURL,
   }) => {
+    // The session cookie is `__Host-` + Secure. WebKit refuses it on plain http, so the https
+    // front (e2e-stack/tls-proxy.mjs, playwright.stack.config.ts) is required; only a local
+    // run on the default http config lands here, and it is reported as skipped, not failed.
+    test.skip(
+      browserName === 'webkit' && !baseURL?.startsWith('https:'),
+      'WebKit needs an https base URL to keep the __Host- session cookie (use e2e:stack)',
+    );
     await page.goto('/inbox');
     const link = page
       .getByRole('region', { name: /Offers/ })

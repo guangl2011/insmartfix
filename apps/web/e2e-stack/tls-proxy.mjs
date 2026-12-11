@@ -86,6 +86,8 @@ export function createTlsProxy({ upstream, key, cert }) {
           if (!HOP_BY_HOP.has(name)) back[name] = value;
         }
         res.writeHead(up.statusCode ?? 502, up.statusMessage, back);
+        up.on('error', () => res.destroy());
+        up.on('aborted', () => res.destroy());
         up.pipe(res);
       },
     );
@@ -94,6 +96,7 @@ export function createTlsProxy({ upstream, key, cert }) {
       res.end('tls-proxy: upstream unreachable');
     });
     req.on('aborted', () => out.destroy());
+    res.on('close', () => out.destroy()); // browser went away: drop the upstream request too
     req.pipe(out);
   });
 }

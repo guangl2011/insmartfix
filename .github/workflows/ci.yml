@@ -322,9 +322,11 @@ jobs:
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/pw-results/junit-playwright.xml
         run: pnpm --filter @insmartfix/web exec playwright test --config playwright.stack.config.ts --grep @smoke --reporter=list,html,github,junit
-      - name: Compose logs on failure
+      - name: Compose and TLS front logs on failure
         if: failure()
-        run: docker compose -f infra/docker-compose.yml logs --no-color --tail 200
+        run: |
+          docker compose -f infra/docker-compose.yml logs --no-color --tail 200
+          cat "$RUNNER_TEMP/tls-proxy.log" || true
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -7,7 +7,7 @@ ring) instead of a server Playwright starts itself. M6-T8, NFR-8.
 |---|---|
 | `../playwright.stack.config.ts` | Config for a running stack: `E2E_BASE_URL` required, one worker, `ignoreHTTPSErrors` for localhost only. `E2E_ENGINES=all` adds Firefox, desktop Safari (WebKit) and Edge to Pixel 7 / iPhone 14 / desktop Chrome. `E2E_PHASE=read\|mutating` splits the files (below). |
 | `tls-proxy.mjs` | Self-signed https front on `:3443` for the web server on `:3000`. |
-| `stack.sh up\|reset` | Compose stack up (or wiped and up again) with `APP_ORIGIN=https://localhost:3443`, then seeded. Needs `SEED_PASSWORD`. |
+| `stack.sh up\|reset` | Compose stack up (or wiped and up again) with `APP_ORIGIN=https://localhost:3443` passed through the environment (infra/.env is not edited), then seeded. Needs `SEED_PASSWORD`. |
 | `skip-report.mjs` | Turns the Playwright JSON reports into a failed / flaky / skipped list for the job summary. |
 
 ## Why https locally

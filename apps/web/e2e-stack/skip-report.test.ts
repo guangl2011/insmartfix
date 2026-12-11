@@ -13,6 +13,7 @@ describe('skip-report', () => {
         suites: [
           {
             title: 'Work-order detail',
+            file: 'job.spec.ts',
             specs: [
               {
                 title: 'T-ACC-1',

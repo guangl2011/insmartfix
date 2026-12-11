@@ -8,11 +8,12 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 : "${SEED_PASSWORD:?set SEED_PASSWORD}"
-APP_ORIGIN="${APP_ORIGIN:-https://localhost:3443}"
+# Passed through the environment, which compose interpolation prefers over infra/.env, so the
+# developer's own .env is never edited.
+export APP_ORIGIN="${APP_ORIGIN:-https://localhost:3443}"
 COMPOSE=(docker compose -f infra/docker-compose.yml)
 
 [ -f infra/.env ] || cp infra/.env.example infra/.env
-sed -i "s#^APP_ORIGIN=.*#APP_ORIGIN=${APP_ORIGIN}#" infra/.env
 
 case "${1:-up}" in
   up) ;;

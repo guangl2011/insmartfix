@@ -12,7 +12,8 @@ import { readFileSync } from 'node:fs';
 export function collect(report) {
   const rows = [];
   const walk = (suite, path) => {
-    const here = suite.title && !suite.file ? [...path, suite.title] : path;
+    // Playwright gives describe suites a `file` too; only the file-level suite repeats it as title.
+    const here = suite.title && suite.title !== suite.file ? [...path, suite.title] : path;
     for (const spec of suite.specs ?? []) {
       for (const t of spec.tests ?? []) {
         rows.push({
