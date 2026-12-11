@@ -1,5 +1,5 @@
 # Nightly on main (DEVELOPMENT_PROCESS §3, TEST_PLAN §2): full web E2E + visual regression,
-# Android emulator and iOS simulator (Maestro), k6 load, OWASP ZAP baseline.
+# Android emulator and iOS simulator (Maestro), k6 load (perf.yml), OWASP ZAP baseline.
 # A failure of a gating job opens/updates a GitHub issue labeled `regression`.
 name: Nightly
 
@@ -302,27 +302,10 @@ jobs:
             ~/.maestro/tests
           if-no-files-found: ignore
 
-  k6:
-    name: k6 load (T-PERF-1) · staging, or the compose stack until staging exists
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      # Repository variable STAGING_API_URL is set once staging exists (spec D8). Until then the
-      # job exercises the compose stack for a shorter run so the script and thresholds stay honest.
-      STAGING_API_URL: ${{ vars.STAGING_API_URL }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Start API stack (no staging configured)
-        if: env.STAGING_API_URL == ''
-        run: |
-          cp infra/.env.example infra/.env
-          docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300 api
-      - uses: grafana/setup-k6-action@43b9fc21641a76002687994433dd586f56e791b1 # v1.2.2
-      - name: k6 run
-        env:
-          BASE_URL: ${{ env.STAGING_API_URL || 'http://localhost:8000' }}
-          DURATION: ${{ env.STAGING_API_URL != '' && '10m' || '2m' }}
-        run: k6 run -e BASE_URL="$BASE_URL" -e RATE=50 -e DURATION="$DURATION" infra/k6/api-load.js
+  perf:
+    # T-PERF-1 (M6-T4): compose-stack trend run always, staging run when configured.
+    name: k6 load (T-PERF-1)
+    uses: ./.github/workflows/perf.yml
 
   zap-baseline:
     name: OWASP ZAP baseline · web
@@ -349,7 +332,7 @@ jobs:
 
   report-regression:
     name: Open regression issue on failure
-    needs: [web-e2e-full, android, ios, k6, zap-baseline]
+    needs: [web-e2e-full, android, ios, perf, zap-baseline]
     if: failure()
     runs-on: ubuntu-latest
     permissions:
