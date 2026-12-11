@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createServerClock, type ClockPort } from '@insmartfix/core';
 import type { WorkOrderDetail } from '@insmartfix/contracts';
@@ -414,6 +414,17 @@ describe('T-PHOTO-1 (W): photos are resized, limited to 4 and queued ahead of th
     expect(uploads[0]!.headers.get('content-type')).toMatch(/^multipart\/form-data/);
     expect(uploads[0]!.headers.get('idempotency-key')).toBeTruthy();
     expect(store).toBeDefined();
+  });
+
+  it('two files chosen in quick succession are both kept, never one lost to a stale draft', async () => {
+    setup();
+    await screen.findByTestId('photo-picker');
+    const input = screen.getByTestId('photo-input-library');
+    fireEvent.change(input, { target: { files: [file('a.jpg')] } });
+    fireEvent.change(input, { target: { files: [file('b.jpg')] } });
+    await waitFor(() => expect(screen.getByTestId('photo-1')).toBeInTheDocument());
+    expect(screen.getByTestId('photo-0')).toBeInTheDocument();
+    expect(screen.queryByTestId('photo-2')).not.toBeInTheDocument();
   });
 
   it('allows at most 4: at the limit the add buttons are replaced by a sentence', async () => {

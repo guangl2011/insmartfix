@@ -145,7 +145,12 @@ export function CompletionScreen({
       const blob = await preparePhoto(file, imageDeps);
       const id = await photos.put(me.user_id, detail.wo_id, blob);
       previews.adopt(id, blob);
-      update({ photos: [...draft.photos, { local_id: id }] });
+      // Built from the latest draft, and capped again here, so quick picks never lose one.
+      update((d) =>
+        d.photos.length >= COMPLETION_LIMITS.photosMax
+          ? {}
+          : { photos: [...d.photos, { local_id: id }] },
+      );
       // Upload it ahead of the completion (offline: it waits in the queue).
       void queue.enqueuePhoto(detail.wo_id, id);
     } catch (e) {
@@ -161,7 +166,7 @@ export function CompletionScreen({
 
   function onRemovePhoto(id: string) {
     if (!draft) return;
-    update({ photos: draft.photos.filter((p) => p.local_id !== id) });
+    update((d) => ({ photos: d.photos.filter((p) => p.local_id !== id) }));
     void photos.remove(id).catch(() => {});
     // An upload still queued for this file would fail (the file is gone) and block the
     // completion behind it: drop it from the queue.

@@ -42,7 +42,10 @@ export interface CompletionDraftState {
   draft: CompletionDraft | null;
   /** True when this draft came from storage, so the screen can say so. */
   restored: boolean;
-  update: (patch: Partial<CompletionDraft>) => void;
+  /** Applies a patch, or a function of the latest draft (so quick successive edits never clash). */
+  update: (
+    patch: Partial<CompletionDraft> | ((d: CompletionDraft) => Partial<CompletionDraft>),
+  ) => void;
   /** Writes now. Resolves false if the device refused the write. */
   saveNow: () => Promise<boolean>;
 }
@@ -79,10 +82,10 @@ export function useCompletionDraft(
   }, [userId, woId, technicianId, visibility]);
 
   const update = useCallback(
-    (patch: Partial<CompletionDraft>) => {
+    (patch: Partial<CompletionDraft> | ((d: CompletionDraft) => Partial<CompletionDraft>)) => {
       const prev = ref.current;
       if (!prev) return;
-      const next = { ...prev, ...patch };
+      const next = { ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) };
       ref.current = next;
       setState((s) => (s ? { ...s, draft: next } : s));
       getDraftStore().save(userId, woId, next);
