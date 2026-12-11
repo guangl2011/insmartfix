@@ -8,19 +8,30 @@ import { apiErrorInfo, type ApiClient } from '@insmartfix/contracts';
 import type { QueueTransport } from '@insmartfix/core';
 import { MAX_PHOTO_BYTES, type PhotoStore } from './photos';
 
-/** The error shape the core queue understands: a numeric `status` for an HTTP answer. */
+/**
+ * The error shape the core queue understands: a numeric `status` for an HTTP answer.
+ *
+ * A 403 or 404 for a job the queue holds means this session is not the one that queued it (another
+ * tab signed in as someone else, or the job moved), and dead-lettering would throw the report away.
+ * They are reported as 401 instead, so the queue pauses with `auth_required` and keeps the item
+ * (and its key) until the right user signs in. The error code is kept for the UI.
+ */
 function httpError(status: number, error: unknown): Error & { status: number; code?: string } {
   const info = apiErrorInfo(error);
   return Object.assign(new Error(info.message ?? `HTTP ${status}`), {
-    status,
+    status: status === 403 || status === 404 ? 401 : status,
     ...(info.code ? { code: info.code } : {}),
   });
 }
 
-export function createQueueTransport(api: ApiClient, photos: PhotoStore): QueueTransport {
+export function createQueueTransport(
+  api: ApiClient,
+  photos: PhotoStore,
+  userId: string,
+): QueueTransport {
   return {
     async uploadPhoto({ woId, localId, idempotencyKey }) {
-      const blob = await photos.read(localId).catch(() => {
+      const blob = await photos.read(userId, localId).catch(() => {
         // The stored file is gone (cleared storage): not retryable, so the queue dead-letters it.
         throw Object.assign(new Error('Photo is no longer on this device'), { status: 410 });
       });

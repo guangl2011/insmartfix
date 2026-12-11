@@ -392,6 +392,19 @@ describe('T-COMP-7: success copy, then the Inbox; the draft is cleared (FR-7.6, 
     expect(replace).toHaveBeenCalledWith('/inbox');
   });
 
+  it('shows a "Job logged" heading above the success sentence and moves focus to it (ux P2)', async () => {
+    const { user } = setup();
+    await fillValid(user);
+    await submit(user);
+    const title = await screen.findByTestId('completion-title');
+    expect(title).toHaveTextContent('Job logged');
+    expect(title.tagName).toBe('H2'); // the top bar owns the page's one h1
+    await waitFor(() => expect(document.activeElement).toBe(title));
+    expect(title.compareDocumentPosition(screen.getByTestId('completion-success'))).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+  });
+
   it('keeps the draft when the submit failed', async () => {
     const { user } = setup({ complete: () => failure(500) });
     await fillValid(user);
@@ -622,5 +635,48 @@ describe('review fixes (FR-7.2, FR-7.3, FR-7.7)', () => {
     } finally {
       vi.restoreAllMocks();
     }
+  });
+});
+
+describe('one status at a time (ux P2)', () => {
+  it('the offline line gives way to the queued banner after an offline Submit', async () => {
+    const { user } = setup({ online: false });
+    await fillValid(user);
+    expect(screen.getByTestId('completion-offline')).toHaveTextContent("You're offline");
+    await submit(user);
+    await screen.findByTestId('completion-queued');
+    expect(screen.getByTestId('completion-offline')).not.toHaveTextContent("You're offline");
+  });
+
+  it('the offline line gives way to a photo error', async () => {
+    const { user } = setup({ online: false });
+    await screen.findByTestId('photo-picker');
+    expect(screen.getByTestId('completion-offline')).toHaveTextContent("You're offline");
+    await userEvent
+      .setup({ applyAccept: false })
+      .upload(
+        screen.getByTestId('photo-input-library'),
+        new File(['x'], 'a.pdf', { type: 'application/pdf' }),
+      );
+    await screen.findByTestId('photo-error');
+    expect(screen.getByTestId('completion-offline')).not.toHaveTextContent("You're offline");
+    void user;
+  });
+
+  it('"Restored your draft." is a toast, not a banner', async () => {
+    window.localStorage.setItem(
+      `draft:u1:${WO}`,
+      JSON.stringify({
+        v: 1,
+        userId: 'u1',
+        woId: WO,
+        updatedAt: 1,
+        data: { notes: 'kept', photos: [], parts_used: [] },
+      }),
+    );
+    setup();
+    const note = await screen.findByText('Restored your draft.');
+    expect(note.closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByTestId('draft-restored')).not.toBeInTheDocument();
   });
 });

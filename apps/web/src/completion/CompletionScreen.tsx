@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { COMPLETION_LIMITS, orderFailureCodes, validateCompletion } from '@insmartfix/core';
 import type { WorkOrderDetail } from '@insmartfix/contracts';
 import {
@@ -41,6 +41,7 @@ export const COMPLETION_COPY = {
   auth: 'Sign in to send your saved report.',
   resend: 'Already submitted. Retrying the saved report; later edits will not be sent.',
   invalid: (n: number) => `Fix ${n} ${n === 1 ? 'field' : 'fields'} below.`,
+  doneTitle: 'Job logged',
   success: (asset: string) => `Logged. This updates ${asset}'s record and the system's prediction.`,
   photo: {
     type: "That file isn't a photo. Choose a JPEG, PNG or HEIC image.",
@@ -89,7 +90,9 @@ export function CompletionScreen({
   const [barHeight, setBarHeight] = useState(0);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
+  const [restoredSeen, setRestoredSeen] = useState(false);
   const formRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLHeadingElement>(null);
 
   const options = useMemo(
     () =>
@@ -119,7 +122,7 @@ export function CompletionScreen({
   const touch = (field: string) => setTouched((t) => (t.has(field) ? t : new Set(t).add(field)));
 
   const photoIds = useMemo(() => (draft?.photos ?? []).map((p) => p.local_id), [draft?.photos]);
-  const previews = usePhotoPreviews(photos, photoIds);
+  const previews = usePhotoPreviews(photos, me.user_id, photoIds);
 
   async function onSave() {
     setSaving(true);
@@ -170,7 +173,7 @@ export function CompletionScreen({
   function onRemovePhoto(id: string) {
     if (!draft) return;
     update((d) => ({ photos: d.photos.filter((p) => p.local_id !== id) }));
-    void photos.remove(id).catch(() => {});
+    void photos.remove(me.user_id, id).catch(() => {});
     // An upload still queued for this file would fail (the file is gone) and block the
     // completion behind it: drop it from the queue.
     void queue.list().then(async (items) => {
@@ -179,6 +182,10 @@ export function CompletionScreen({
           await queue.discard(i.id);
     });
   }
+
+  useEffect(() => {
+    if (phase === 'done') titleRef.current?.focus();
+  }, [phase]);
 
   const sent = phase === 'queued' || phase === 'failed' || phase === 'auth';
   const finished = phase === 'done' || phase === 'conflict';
@@ -202,7 +209,12 @@ export function CompletionScreen({
       <main className="flex flex-col gap-4 p-4 pb-32">
         <Banner
           data-testid="completion-offline"
-          message={online || sent ? null : COMPLETION_COPY.offline}
+          // One status at a time: any other banner, error or result replaces the offline line.
+          message={
+            online || sent || finished || phase === 'rejected' || photoError
+              ? null
+              : COMPLETION_COPY.offline
+          }
         />
         <Banner
           data-testid="completion-queued"
@@ -254,6 +266,17 @@ export function CompletionScreen({
             onRetry={() => void onSubmit()}
           />
         ) : null}
+        {phase === 'done' ? (
+          // The page's one h1 is the top bar; this heading takes focus so the result is read first.
+          <h2
+            ref={titleRef}
+            tabIndex={-1}
+            data-testid="completion-title"
+            className="m-0 text-title text-primary outline-none"
+          >
+            {COMPLETION_COPY.doneTitle}
+          </h2>
+        ) : null}
         <div role="status" aria-live="polite" data-testid="completion-result">
           {phase === 'done' ? (
             <p className="m-0 text-headline text-primary" data-testid="completion-success">
@@ -284,10 +307,6 @@ export function CompletionScreen({
               </div>
             ) : (
               <div ref={formRef} className="flex flex-col gap-4">
-                <Banner
-                  data-testid="draft-restored"
-                  message={restored ? COMPLETION_COPY.restored : null}
-                />
                 <CompletionForm
                   draft={draft}
                   errors={shown}
@@ -362,7 +381,14 @@ export function CompletionScreen({
           )
         }
       />
-      <Toast message={toast} onHide={() => setToast(null)} bottomOffsetPx={barHeight} />
+      <Toast
+        message={toast ?? (restored && !restoredSeen ? COMPLETION_COPY.restored : null)}
+        onHide={() => {
+          setToast(null);
+          setRestoredSeen(true);
+        }}
+        bottomOffsetPx={barHeight}
+      />
     </>
   );
 }

@@ -42,7 +42,7 @@ function create(
   const queue = createOfflineQueue({
     userId,
     storage: deps.storage ?? createLocalStorage(),
-    transport: createQueueTransport(createBrowserApi(deps.api), photos),
+    transport: createQueueTransport(createBrowserApi(deps.api), photos, userId),
     connectivity: ports.connectivity,
     visibility: ports.visibility,
     // The draft is cleared only after the server confirmed the completion (FR-7.2).

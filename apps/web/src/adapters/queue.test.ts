@@ -18,7 +18,7 @@ function setup(respond: (r: Request) => Response | Promise<Response>, blob?: Blo
       return blob ?? new Blob(['jpg'], { type: 'image/jpeg' });
     },
   } as unknown as PhotoStore;
-  return { t: createQueueTransport(api, photos), seen };
+  return { t: createQueueTransport(api, photos, 'u1'), seen };
 }
 
 const envelope = (status: number, code: string) =>
@@ -58,6 +58,19 @@ describe('queue transport (same-origin BFF)', () => {
     await expect(
       b.t.complete({ woId: WO, body: {} as never, idempotencyKey: KEY }),
     ).rejects.toMatchObject({ status: 409, code: 'ALREADY_COMPLETED' });
+  });
+
+  it('M1: a 403 or 404 means another session is signed in, so it pauses as 401 and is never dead-lettered', async () => {
+    for (const status of [403, 404]) {
+      const a = setup(() => envelope(status, 'FORBIDDEN'));
+      await expect(
+        a.t.complete({ woId: WO, body: {} as never, idempotencyKey: KEY }),
+      ).rejects.toMatchObject({ status: 401 });
+      const b = setup(() => envelope(status, 'NOT_FOUND'));
+      await expect(
+        b.t.uploadPhoto({ woId: WO, localId: 'l', idempotencyKey: KEY }),
+      ).rejects.toMatchObject({ status: 401 });
+    }
   });
 
   it('posts the completion body unchanged with the key, and no contractor_id anywhere', async () => {

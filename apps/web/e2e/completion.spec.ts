@@ -56,7 +56,7 @@ test.describe('Completion form', () => {
 
     await page.reload();
     await expect(page.getByTestId('notes')).toHaveValue(note);
-    await expect(page.getByTestId('draft-restored')).toContainText('Restored your draft.');
+    await expect(page.getByText('Restored your draft.')).toBeVisible();
     expect(await seriousViolations(page)).toEqual([]);
   });
   test('T-COMP-4: a 500 keeps the form and message + Retry succeeds', async ({ page }) => {

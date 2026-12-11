@@ -208,7 +208,7 @@ describe('T-COMP-3: the draft survives (FR-7.2)', () => {
       resetDraftStoreForTests(null);
       setup();
       expect(await screen.findByTestId('notes')).toHaveValue('Belt worn');
-      expect(screen.getByTestId('draft-restored')).toHaveTextContent(COMPLETION_COPY.restored);
+      expect(screen.getByText(COMPLETION_COPY.restored)).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }

@@ -85,8 +85,12 @@ describe('photo store (queued blobs live on the device)', () => {
     const store = createPhotoStore(kv);
     const blob = new Blob(['jpg'], { type: 'image/jpeg' });
     const id = await store.put('u1', 'wo-1', blob);
-    expect(await store.read(id)).toBe(blob);
-    await expect(store.read('photo:nope')).rejects.toThrow();
+    expect(await store.read('u1', id)).toBe(blob);
+    await expect(store.read('u1', 'photo:u1:nope')).rejects.toThrow('missing');
+    // L1: an id that is not this user's is refused, never read or deleted.
+    await expect(store.read('u2', id)).rejects.toThrow('does not belong');
+    await expect(store.remove('u2', id)).rejects.toThrow('does not belong');
+    expect(await store.read('u1', id)).toBe(blob);
   });
 
   it('removes one photo, a work order and a whole user without touching others', async () => {
@@ -97,7 +101,7 @@ describe('photo store (queued blobs live on the device)', () => {
     await store.put('u1', 'wo-1', b());
     const a2 = await store.put('u1', 'wo-2', b());
     const other = await store.put('u2', 'wo-1', b());
-    await store.remove(a1);
+    await store.remove('u1', a1);
     expect(kv.map.size).toBe(3);
     await store.removeForWorkOrder('u1', 'wo-1');
     expect([...kv.map.keys()].sort()).toEqual([a2, other].sort());

@@ -100,7 +100,7 @@ describe('wipeQueueForUser (sign-out, FR-8.1)', () => {
     await live.queue.enqueueCompletion(WO, report, [{ local_id: id }]);
     await wipeQueueForUser('u1', e.ports, e.deps);
     expect(JSON.parse(window.localStorage.getItem('queue:u1') ?? '{"items":[]}').items).toEqual([]);
-    await expect(e.deps.photos.read(id)).rejects.toThrow();
+    await expect(e.deps.photos.read('u1', id)).rejects.toThrow();
 
     // No queue was created in this tab: the persisted copy is still cleared.
     resetLiveQueueForTests();
@@ -112,7 +112,7 @@ describe('wipeQueueForUser (sign-out, FR-8.1)', () => {
     );
     await wipeQueueForUser('u3', other.ports, other.deps);
     expect(JSON.parse(window.localStorage.getItem('queue:u3') ?? '{"items":[]}').items).toEqual([]);
-    await expect(other.deps.photos.read(p2)).rejects.toThrow();
+    await expect(other.deps.photos.read('u3', p2)).rejects.toThrow();
   });
 
   it("does not touch another user's queue", async () => {

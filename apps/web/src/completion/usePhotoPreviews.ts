@@ -6,7 +6,7 @@ import type { PhotoStore } from '../adapters/photos';
  * Object URLs for the stored copies of the draft's photos (so previews survive a reload). A photo
  * whose file is gone has no URL; the picker then shows a plain "saved" tile.
  */
-export function usePhotoPreviews(store: PhotoStore, ids: readonly string[]) {
+export function usePhotoPreviews(store: PhotoStore, userId: string, ids: readonly string[]) {
   const [urls, setUrls] = useState<Record<string, string>>({});
   const made = useRef(new Map<string, string>());
   const tried = useRef(new Set<string>());
@@ -29,7 +29,7 @@ export function usePhotoPreviews(store: PhotoStore, ids: readonly string[]) {
       // Not tied to this effect run: a read that finishes after `ids` changed identity (or after
       // StrictMode's remount) must still produce its preview, unless the photo is gone by then.
       void store
-        .read(id)
+        .read(userId, id)
         .then((blob) => {
           if (mounted.current && wanted.current.includes(id)) adopt(id, blob);
         })
@@ -44,7 +44,7 @@ export function usePhotoPreviews(store: PhotoStore, ids: readonly string[]) {
         setUrls(({ [id]: _gone, ...rest }) => rest);
       }
     }
-  }, [ids, store, adopt]);
+  }, [ids, store, userId, adopt]);
 
   useEffect(() => {
     mounted.current = true;

@@ -114,8 +114,9 @@ export function idbKeyValue(): KeyValue {
 export interface PhotoStore {
   /** Stores a photo for a user and work order; the returned id is the queue's `localId`. */
   put(userId: string, woId: string, blob: Blob): Promise<string>;
-  read(localId: string): Promise<Blob>;
-  remove(localId: string): Promise<void>;
+  /** Reads one of the user's photos. An id that is not this user's is refused. */
+  read(userId: string, localId: string): Promise<Blob>;
+  remove(userId: string, localId: string): Promise<void>;
   removeForWorkOrder(userId: string, woId: string): Promise<void>;
   /** Sign-out (FR-8.1): every photo of the user. */
   removeAll(userId: string): Promise<void>;
@@ -126,6 +127,11 @@ const enc = encodeURIComponent;
 export function createPhotoStore(kv: KeyValue = idbKeyValue()): PhotoStore {
   // `encodeURIComponent` turns ':' into '%3A', so a user id can never contain the separator.
   const userPrefix = (userId: string) => `photo:${enc(userId)}:`;
+  /** A queued or stored id from another user's session (stale tab, edited storage) is never touched. */
+  const own = (userId: string, localId: string) => {
+    if (!localId.startsWith(userPrefix(userId)))
+      throw new Error('Photo does not belong to this user');
+  };
   const removeWhere = async (prefix: string) => {
     const all = await kv.keys();
     await Promise.all(all.filter((k) => k.startsWith(prefix)).map((k) => kv.del(k)));
@@ -136,12 +142,16 @@ export function createPhotoStore(kv: KeyValue = idbKeyValue()): PhotoStore {
       await kv.set(id, blob);
       return id;
     },
-    async read(localId) {
+    async read(userId, localId) {
+      own(userId, localId);
       const blob = await kv.get(localId);
       if (!blob) throw new Error('Stored photo is missing');
       return blob;
     },
-    remove: (localId) => kv.del(localId),
+    async remove(userId, localId) {
+      own(userId, localId);
+      await kv.del(localId);
+    },
     removeForWorkOrder: (userId, woId) => removeWhere(`${userPrefix(userId)}${enc(woId)}:`),
     removeAll: (userId) => removeWhere(userPrefix(userId)),
   };
