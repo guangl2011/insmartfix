@@ -9,7 +9,7 @@
  */
 import { REVOKED_HEADER } from './notices';
 import type { BrowserApiOptions } from '../data/browser';
-import { clearSessionMarker, wipeUserData } from './wipe';
+import { clearSessionMarker, markPendingWipe, wipeUserData } from './wipe';
 
 export type SignOutResult = { ok: true; wiped: boolean; revoked: boolean } | { ok: false };
 
@@ -34,7 +34,8 @@ export async function signOut(userId: string, api: BrowserApiOptions = {}): Prom
   await wipeUserData(userId).catch(() => {
     wiped = false;
   });
-  // Keep the marker when the wipe failed: /login then retries it (SessionSweep sees the dead session).
+  // A failed wipe is remembered so /login retries it (`PendingWipe`); a clean one clears the marker.
   if (wiped) await clearSessionMarker().catch(() => {});
+  else await markPendingWipe(userId).catch(() => {});
   return { ok: true, wiped, revoked };
 }

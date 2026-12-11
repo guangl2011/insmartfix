@@ -1,6 +1,6 @@
 /**
  * Everything the web app keeps on the device for one user, and how it is removed (FR-8.1, D11,
- * release-blocking for G2). Sign-out and session expiry both end here.
+ * release-blocking for G2). Sign-out and a different user signing in end here (session expiry alone keeps the data).
  *
  * What is wiped for `userId`:
  *  - completion drafts `draft:<uid>:*`, plus the pending in-memory autosaves of the shared draft
@@ -10,14 +10,14 @@
  * Not wiped: `ifx:codes:*` (the failure-code catalog is the same for every user and holds no
  * personal data).
  *
- * POLICY (decision recorded for M4-T9's review item): a 401 from the failure-codes load, like a 401
- * from any other call, means the session is gone. The BFF has already cleared the cookie, the
- * screen goes to /login, and the data of the user whose session ended is WIPED when /login loads
- * (`SessionSweep`), unless the session turns out to be alive. Rationale: this is a shared field
- * device, an expired session must not leave one contractor's notes and site data readable to the
- * next person who signs in, and a draft that cannot be sent without a session is not recoverable by
- * the next user anyway. The cost is that unsent notes are lost on expiry; sign-out warns about
- * that, and expiry cannot ask.
+ * POLICY (FR-8.1, FR-7.2; decided at review of M4-T11): the wipe happens on an explicit sign-out
+ * (after the unsent-report confirm) and when a DIFFERENT user signs in on this browser
+ * (`SessionMarker`). A session that EXPIRES (a 401 from any call, including the failure-codes load)
+ * only goes to /login: the same user's drafts, queued reports and photos are KEPT, so signing in
+ * again resumes sending and a 401 in the field never loses work. Everything is keyed by user, so
+ * another user cannot load it, and it is wiped the moment they sign in. Trade-off for the owner to
+ * accept: after an expiry, the previous user's data stays on the device until the next sign-out or
+ * sign-in by someone else.
  */
 import { draftKey, queueKey, type StoragePort } from '@insmartfix/core';
 import { createLocalStorage } from '../adapters';
@@ -25,8 +25,10 @@ import { wipeDraftsForUser } from '../completion/draftStore';
 import { wipeLiveQueue } from '../completion/liveQueue';
 import { detailCachePrefix } from '../jobs/cache';
 
-/** Whose session this browser last held (a user id, not a secret): lets /login clean up after expiry. */
+/** Whose session this browser last held (a user id, not a secret): a different user signing in wipes it. */
 export const SESSION_KEY = 'ifx:session';
+/** A sign-out whose wipe failed: retried when /login opens. */
+export const WIPE_PENDING_KEY = 'ifx:wipe-pending';
 
 /** Deletes every key with `prefix` (plus `exact`); one failing delete never skips the rest. */
 async function deleteKeys(storage: StoragePort, prefix: string, exact?: string): Promise<void> {
@@ -69,4 +71,14 @@ export function writeSessionMarker(userId: string, storage: StoragePort = create
 }
 export function clearSessionMarker(storage: StoragePort = createLocalStorage()) {
   return storage.delete(SESSION_KEY);
+}
+
+export function readPendingWipe(storage: StoragePort = createLocalStorage()) {
+  return storage.get(WIPE_PENDING_KEY);
+}
+export function markPendingWipe(userId: string, storage: StoragePort = createLocalStorage()) {
+  return storage.set(WIPE_PENDING_KEY, userId);
+}
+export function clearPendingWipe(storage: StoragePort = createLocalStorage()) {
+  return storage.delete(WIPE_PENDING_KEY);
 }

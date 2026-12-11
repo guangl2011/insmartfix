@@ -94,8 +94,8 @@ test.describe('T-ACCT-1: account', () => {
   });
 });
 
-test.describe('T-AUTH-13: session expiry wipes the device', () => {
-  test('an expired session reaching /login leaves no draft or cached packet behind', async ({
+test.describe('T-AUTH-13: session expiry keeps the same user work', () => {
+  test('an expired session reaching /login keeps the draft, packet and queue for a re-login (FR-7.2)', async ({
     page,
     context,
   }) => {
@@ -108,8 +108,9 @@ test.describe('T-AUTH-13: session expiry wipes the device', () => {
     await context.clearCookies(); // the cookie ages out
     await page.goto('/inbox');
     await expect(page).toHaveURL(/\/login$/);
-    await expect.poll(() => leftovers(page, uid)).toEqual([]);
-    expect(await page.evaluate(() => localStorage.getItem('ifx:session'))).toBeNull();
+    // Unsent work survives expiry; only sign-out or a different user signing in wipes it.
+    expect((await leftovers(page, uid)).length).toBeGreaterThan(0);
+    expect(await page.evaluate(() => localStorage.getItem('ifx:session'))).toBe(uid);
     expect(await seriousViolations(page)).toEqual([]);
   });
 });
