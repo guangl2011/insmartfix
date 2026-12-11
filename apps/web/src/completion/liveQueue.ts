@@ -1,0 +1,112 @@
+'use client';
+import { useEffect, useMemo } from 'react';
+import {
+  createOfflineQueue,
+  type ConnectivityPort,
+  type OfflineQueue,
+  type StoragePort,
+  type VisibilityPort,
+} from '@insmartfix/core';
+import { newIdempotencyKey } from '@insmartfix/contracts';
+import { createBrowserApi, type BrowserApiOptions } from '../data/browser';
+import { createLocalStorage } from '../adapters';
+import { createQueueTransport } from '../adapters/queue';
+import { getPhotoStore, type PhotoStore } from '../adapters/photos';
+import { useShellPorts } from '../shell';
+import { getDraftStore } from './draftStore';
+
+export interface LiveQueueDeps {
+  api?: BrowserApiOptions;
+  photos?: PhotoStore;
+  storage?: StoragePort;
+}
+
+interface Live {
+  userId: string;
+  queue: OfflineQueue;
+  photos: PhotoStore;
+  offPhotos: () => void;
+}
+
+let live: Live | null = null;
+
+function create(
+  userId: string,
+  ports: { connectivity: ConnectivityPort; visibility: VisibilityPort },
+  deps: LiveQueueDeps,
+): Live {
+  const photos = deps.photos ?? getPhotoStore();
+  const queue = createOfflineQueue({
+    userId,
+    storage: deps.storage ?? createLocalStorage(),
+    transport: createQueueTransport(createBrowserApi(deps.api), photos),
+    connectivity: ports.connectivity,
+    visibility: ports.visibility,
+    // The draft is cleared only after the server confirmed the completion (FR-7.2).
+    drafts: { clear: (uid, woId) => getDraftStore().clear(uid, woId) },
+    generateKey: newIdempotencyKey,
+  });
+  // The stored copies are not needed once the server has the completion (they stay until then so
+  // previews survive a reload).
+  const offPhotos = queue.subscribe((e) => {
+    if (e.type === 'completed') void photos.removeForWorkOrder(userId, e.woId).catch(() => {});
+  });
+  return { userId, queue, photos, offPhotos };
+}
+
+/**
+ * The one queue of this tab, for the signed-in user. A different user gets a fresh queue and the
+ * old one is disposed first, so nothing of the old user is ever sent under the new session.
+ */
+export function getLiveQueue(
+  userId: string,
+  ports: { connectivity: ConnectivityPort; visibility: VisibilityPort },
+  deps: LiveQueueDeps = {},
+): { queue: OfflineQueue; photos: PhotoStore } {
+  if (live && live.userId !== userId) void disposeLiveQueue();
+  live ??= create(userId, ports, deps);
+  return live;
+}
+
+/** Stops the queue for good (sign-out, user switch). */
+export async function disposeLiveQueue(): Promise<void> {
+  const l = live;
+  live = null;
+  if (!l) return;
+  l.offPhotos();
+  await l.queue.dispose();
+}
+
+/**
+ * Sign-out (FR-8.1, M4-T11): forgets everything queued for the user, including stored photos.
+ * Safe when no queue was ever created in this tab: the persisted copy is cleared too.
+ */
+export async function wipeQueueForUser(
+  userId: string,
+  ports: { connectivity: ConnectivityPort; visibility: VisibilityPort },
+  deps: LiveQueueDeps = {},
+): Promise<void> {
+  const l = live?.userId === userId ? live : create(userId, ports, deps);
+  if (l !== live) l.offPhotos();
+  await l.queue.clearAll();
+  await l.photos.removeAll(userId);
+  if (l === live) await disposeLiveQueue();
+}
+
+export function resetLiveQueueForTests(): void {
+  live?.offPhotos();
+  live = null;
+}
+
+/** The user's queue, started (flushes on reconnect and when the tab is visible again). */
+export function useLiveQueue(userId: string, deps: LiveQueueDeps = {}) {
+  const { connectivity, visibility } = useShellPorts();
+  const value = useMemo(
+    () => getLiveQueue(userId, { connectivity, visibility }, deps),
+    // deps are fixed for a mounted tree (tests inject them once)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [userId, connectivity, visibility],
+  );
+  useEffect(() => value.queue.start(), [value]);
+  return value;
+}

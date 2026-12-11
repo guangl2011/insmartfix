@@ -177,7 +177,7 @@ describe('T-COMP-1, T-COMP-2: the form, validation and predicted code first (FR-
   it('Save draft never validates: an empty form saves and shows no errors', async () => {
     const { user } = setup();
     await screen.findByTestId('technician');
-    await user.click(screen.getByTestId('action-primary'));
+    await user.click(screen.getByTestId('save-draft'));
     expect(await screen.findByText(COMPLETION_COPY.saved)).toBeInTheDocument();
     expect(document.querySelector('[data-testid^="error-"]')).toBeNull();
     expect(draftRaw()).not.toBeNull();
@@ -329,7 +329,7 @@ describe('copy, required marks, offline and the typed-code fallback (ux gate P2)
       "You're offline. Your entries are saved on this device.",
     );
     await screen.findByTestId('technician');
-    await user.click(screen.getByTestId('action-primary'));
+    await user.click(screen.getByTestId('save-draft'));
     expect(await screen.findByText(COMPLETION_COPY.saved)).toBeInTheDocument();
   });
 
@@ -355,7 +355,7 @@ describe('copy, required marks, offline and the typed-code fallback (ux gate P2)
     await user.type(screen.getByTestId('failure-code-search'), 'RTU-FAN');
     await user.click(screen.getByTestId('failure-code-typed'));
     expect(screen.getByTestId('failure-code-typed-chosen')).toHaveTextContent('✓ Code: RTU-FAN');
-    await user.click(screen.getByTestId('action-primary'));
+    await user.click(screen.getByTestId('save-draft'));
     await waitFor(() => expect(draftRaw()).toContain('RTU-FAN'));
   });
 });
