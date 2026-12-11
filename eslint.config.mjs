@@ -4,6 +4,7 @@ import path from 'node:path';
 import js from '@eslint/js';
 import nextPlugin from '@next/eslint-plugin-next';
 import reactHooks from 'eslint-plugin-react-hooks';
+import reactNativeA11y from 'eslint-plugin-react-native-a11y';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 import insmartfix from './packages/tokens/eslint/index.mjs';
@@ -43,6 +44,20 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_' }],
       'insmartfix/no-status-color': 'error',
+    },
+  },
+  {
+    // M6-T2 / NFR-3: React Native accessibility rules at error level for the mobile app.
+    files: ['apps/mobile/{app,src}/**/*.{ts,tsx}'],
+    plugins: { 'react-native-a11y': reactNativeA11y },
+    rules: {
+      ...Object.fromEntries(
+        Object.keys(reactNativeA11y.rules)
+          // `has-accessibility-hint` demands a hint on every control; hints are used where an
+          // outcome is not obvious from the label (design §8), not everywhere.
+          .filter((r) => r !== 'has-accessibility-hint')
+          .map((r) => [`react-native-a11y/${r}`, 'error']),
+      ),
     },
   },
   {

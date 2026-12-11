@@ -270,6 +270,7 @@ export function CompletionForm({
             <Image
               source={{ uri: p.local_id }}
               accessibilityLabel={`Photo ${i + 1} of ${draft.photos.length}, taken for ${photos.assetName}`}
+              accessibilityIgnoresInvertColors
               style={styles.thumb}
             />
             <AppText style={styles.flex} tone="secondary">
