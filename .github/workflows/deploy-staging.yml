@@ -1,0 +1,347 @@
+# Staging deploy and rollback (LAUNCH_PLAN §2-§4, TEST_PLAN §8.7; M6-T9).
+#
+# - deploy:   after CI is green on a push to `main`, and on RC tags (`v*-rc.N`), in the `staging`
+#             environment: build images (tag = commit SHA) -> migrate -> seed -> deploy -> smoke.
+#             A failed smoke rolls back to the previous image tag automatically.
+# - rollback: manual (workflow_dispatch, action=rollback): redeploy the previous (or a given) tag.
+#
+# NO-OP WITHOUT SECRETS: until the hosting account exists (spec D8, LAUNCH_PLAN §1) the `gate` job
+# reports exactly which secrets/variables are missing (names only) and every later job is skipped.
+# A skipped run is a success, so this workflow never fails CI on `main`.
+#
+# Environment `staging` secrets: DEPLOY_TOKEN, DATABASE_URL (runtime role insmartfix_app),
+#   MIGRATIONS_DATABASE_URL (schema owner), JWT_SECRET, S3_ENDPOINT_URL, S3_BUCKET,
+#   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, SEED_PASSWORD.
+# Environment `staging` variables: DEPLOY_PROVIDER (fly|webhook), API_URL, WEB_URL, APP_ORIGIN;
+#   fly: FLY_API_APP, FLY_WEB_APP; webhook secrets: DEPLOY_HOOK_API_URL, DEPLOY_HOOK_WEB_URL.
+#   Optional: TRUSTED_PROXIES, TRUSTED_PROXY_HOPS, STAGING_SEED=false to skip seeding.
+name: Deploy staging
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  push:
+    tags: ['v*-rc.*']
+  workflow_dispatch:
+    inputs:
+      action:
+        description: deploy the current main, or roll back to a previous image tag
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      image_tag:
+        description: rollback only - full commit SHA image tag (blank = the one before the live tag)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+env:
+  DEPLOY_ENV: staging
+
+jobs:
+  gate:
+    name: Gate (are the staging secrets configured?)
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      enabled: ${{ steps.check.outputs.enabled }}
+      sha: ${{ steps.check.outputs.sha }}
+      mode: ${{ steps.check.outputs.mode }}
+    steps:
+      - id: check
+        env:
+          # Presence is tested, values are never printed.
+          S_DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          S_DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          S_MIGRATIONS_DATABASE_URL: ${{ secrets.MIGRATIONS_DATABASE_URL }}
+          S_JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          S_S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+          S_S3_BUCKET: ${{ secrets.S3_BUCKET }}
+          S_S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+          S_S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+          S_SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+          V_DEPLOY_PROVIDER: ${{ vars.DEPLOY_PROVIDER }}
+          V_API_URL: ${{ vars.API_URL }}
+          V_WEB_URL: ${{ vars.WEB_URL }}
+          V_APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+          V_FLY_API_APP: ${{ vars.FLY_API_APP }}
+          V_FLY_WEB_APP: ${{ vars.FLY_WEB_APP }}
+          S_DEPLOY_HOOK_API_URL: ${{ secrets.DEPLOY_HOOK_API_URL }}
+          S_DEPLOY_HOOK_WEB_URL: ${{ secrets.DEPLOY_HOOK_WEB_URL }}
+          ACTION: ${{ inputs.action || 'deploy' }}
+          SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          missing=()
+          # An RC tag must sit on a commit whose CI run passed (workflow_run already guarantees it).
+          if [ "$EVENT" = push ]; then
+            green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count' || echo 0)
+            [ "$green" -gt 0 ] || missing+=("a successful CI run for the tagged commit")
+          fi
+          for n in S_DEPLOY_TOKEN S_DATABASE_URL S_MIGRATIONS_DATABASE_URL S_JWT_SECRET \
+                   S_S3_ENDPOINT_URL S_S3_BUCKET S_S3_ACCESS_KEY_ID S_S3_SECRET_ACCESS_KEY \
+                   S_SEED_PASSWORD V_DEPLOY_PROVIDER V_API_URL V_WEB_URL V_APP_ORIGIN; do
+            [ -n "${!n}" ] || missing+=("${n#?_}")
+          done
+          case "$V_DEPLOY_PROVIDER" in
+            fly) for n in V_FLY_API_APP V_FLY_WEB_APP; do [ -n "${!n}" ] || missing+=("${n#?_}"); done ;;
+            webhook) for n in S_DEPLOY_HOOK_API_URL S_DEPLOY_HOOK_WEB_URL; do [ -n "${!n}" ] || missing+=("${n#?_}"); done ;;
+            "") ;;
+            *) missing+=("DEPLOY_PROVIDER (must be fly or webhook)") ;;
+          esac
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "mode=$ACTION" >> "$GITHUB_OUTPUT"
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            msg="Staging deploy skipped (spec D8 / LAUNCH_PLAN §1: hosting not provisioned). Missing in the 'staging' environment: ${missing[*]}"
+            echo "::warning title=Staging deploy blocked::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  images:
+    name: Build and push images (GHCR)
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true' && needs.gate.outputs.mode == 'deploy'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        include:
+          - name: api
+            context: apps/api
+            file: apps/api/Dockerfile
+          - name: web
+            context: .
+            file: apps/web/Dockerfile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Default (last) Dockerfile stage = `runtime`, without app/testing (D10 H-7).
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
+          push: true
+          tags: ghcr.io/${{ github.repository }}/${{ matrix.name }}:${{ needs.gate.outputs.sha }}
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+  migrate:
+    name: Migrate (expand/contract, before deploy)
+    needs: [gate, images]
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: alembic upgrade head with the new image
+        env:
+          IMAGE_REPO: ghcr.io/${{ github.repository }}
+          MIGRATIONS_DATABASE_URL: ${{ secrets.MIGRATIONS_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TAG: ${{ needs.gate.outputs.sha }}
+        run: infra/deploy/migrate.sh "$TAG"
+
+  seed:
+    name: Seed fixtures (make seed ENV=staging)
+    needs: [gate, migrate]
+    if: vars.STAGING_SEED != 'false'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: '0.11.32'
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+      - run: uv --directory apps/api sync --frozen --no-dev
+      - name: make seed ENV=staging
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          JWT_SECRET: ${{ secrets.JWT_SECRET }}
+          SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+        run: make seed ENV=staging
+
+  deploy:
+    name: Deploy and smoke
+    needs: [gate, migrate, seed]
+    # `seed` may be skipped on purpose (STAGING_SEED=false); `migrate` must have succeeded.
+    if: always() && needs.migrate.result == 'success' && needs.seed.result != 'failure'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+      deployments: write
+    env:
+      TAG: ${{ needs.gate.outputs.sha }}
+      IMAGE_REPO: ghcr.io/${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_PROVIDER: ${{ vars.DEPLOY_PROVIDER }}
+      DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+      DEPLOY_HOOK_API_URL: ${{ secrets.DEPLOY_HOOK_API_URL }}
+      DEPLOY_HOOK_WEB_URL: ${{ secrets.DEPLOY_HOOK_WEB_URL }}
+      FLY_API_APP: ${{ vars.FLY_API_APP }}
+      FLY_WEB_APP: ${{ vars.FLY_WEB_APP }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+      TRUSTED_PROXIES: ${{ vars.TRUSTED_PROXIES }}
+      TRUSTED_PROXY_HOPS: ${{ vars.TRUSTED_PROXY_HOPS }}
+      API_URL: ${{ vars.API_URL }}
+      WEB_URL: ${{ vars.WEB_URL }}
+      SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+      # The seeded-login smoke needs the fixtures; with STAGING_SEED=false they may not exist.
+      SMOKE_LOGIN: ${{ vars.STAGING_SEED != 'false' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.gate.outputs.sha }}
+      - name: Install flyctl
+        if: vars.DEPLOY_PROVIDER == 'fly'
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh
+          echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
+      # rollback.sh checks the previous images in the registry, which may be private.
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Record the tag that is live now (rollback target)
+        id: prev
+        run: |
+          prev=$(infra/deploy/record.sh previous staging 0 || true)
+          echo "tag=$prev" >> "$GITHUB_OUTPUT"
+          echo "Previous live tag: ${prev:-none (first deploy)}" >> "$GITHUB_STEP_SUMMARY"
+      - name: Record deployment start
+        id: rec
+        run: |
+          id=$(infra/deploy/record.sh start staging "$TAG")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+      - name: Deploy the new image tag
+        run: infra/deploy/deploy.sh "$TAG"
+      - name: Post-deploy smoke
+        run: infra/deploy/smoke.sh
+      - name: Automatic rollback (smoke failed)
+        if: failure() && steps.prev.outputs.tag != ''
+        env:
+          PREV_TAG: ${{ steps.prev.outputs.tag }}
+        run: |
+          echo "Smoke failed: rolling back to $PREV_TAG" | tee -a "$GITHUB_STEP_SUMMARY"
+          infra/deploy/rollback.sh "$PREV_TAG"
+      - name: Record deployment result
+        if: always() && steps.rec.outputs.id != ''
+        env:
+          DEPLOYMENT_ID: ${{ steps.rec.outputs.id }}
+          RESULT: ${{ job.status == 'success' && 'success' || 'failure' }}
+        run: infra/deploy/record.sh finish staging "$DEPLOYMENT_ID" "$RESULT"
+
+  rollback:
+    name: Rollback (manual)
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true' && needs.gate.outputs.mode == 'rollback'
+    runs-on: ubuntu-latest
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+      deployments: write
+    env:
+      IMAGE_REPO: ghcr.io/${{ github.repository }}
+      GH_TOKEN: ${{ github.token }}
+      DEPLOY_PROVIDER: ${{ vars.DEPLOY_PROVIDER }}
+      DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+      DEPLOY_HOOK_API_URL: ${{ secrets.DEPLOY_HOOK_API_URL }}
+      DEPLOY_HOOK_WEB_URL: ${{ secrets.DEPLOY_HOOK_WEB_URL }}
+      FLY_API_APP: ${{ vars.FLY_API_APP }}
+      FLY_WEB_APP: ${{ vars.FLY_WEB_APP }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      S3_ENDPOINT_URL: ${{ secrets.S3_ENDPOINT_URL }}
+      S3_BUCKET: ${{ secrets.S3_BUCKET }}
+      S3_ACCESS_KEY_ID: ${{ secrets.S3_ACCESS_KEY_ID }}
+      S3_SECRET_ACCESS_KEY: ${{ secrets.S3_SECRET_ACCESS_KEY }}
+      APP_ORIGIN: ${{ vars.APP_ORIGIN }}
+      TRUSTED_PROXIES: ${{ vars.TRUSTED_PROXIES }}
+      TRUSTED_PROXY_HOPS: ${{ vars.TRUSTED_PROXY_HOPS }}
+      API_URL: ${{ vars.API_URL }}
+      WEB_URL: ${{ vars.WEB_URL }}
+      SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+      # The seeded-login smoke needs the fixtures; with STAGING_SEED=false they may not exist.
+      SMOKE_LOGIN: ${{ vars.STAGING_SEED != 'false' && '1' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install flyctl
+        if: vars.DEPLOY_PROVIDER == 'fly'
+        run: |
+          curl -fsSL https://fly.io/install.sh | sh
+          echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Resolve target tag
+        id: target
+        env:
+          INPUT_TAG: ${{ inputs.image_tag }}
+        run: |
+          live=$(infra/deploy/record.sh previous staging 0 || true)
+          tag=${INPUT_TAG:-$(infra/deploy/record.sh previous staging 1)}
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "live=$live" >> "$GITHUB_OUTPUT"
+      - name: Redeploy the target tag and smoke
+        env:
+          TARGET_TAG: ${{ steps.target.outputs.tag }}
+        run: infra/deploy/rollback.sh "$TARGET_TAG"
+      - name: Record the rollback as the live deployment
+        env:
+          TARGET_TAG: ${{ steps.target.outputs.tag }}
+          ROLLED_BACK_FROM: ${{ steps.target.outputs.live }}
+        run: |
+          id=$(infra/deploy/record.sh start staging "$TARGET_TAG" "$ROLLED_BACK_FROM")
+          infra/deploy/record.sh finish staging "$id" success
+          echo "Rolled back to $TARGET_TAG" >> "$GITHUB_STEP_SUMMARY"

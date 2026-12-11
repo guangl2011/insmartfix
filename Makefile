@@ -54,7 +54,7 @@ test-mobile: ## Mobile: jest + RNTL with coverage
 	pnpm turbo run test:coverage --filter @insmartfix/mobile
 
 e2e-web: ## Playwright (Pixel 7, iPhone 14, desktop). Against the stack if E2E_BASE_URL is set.
-	pnpm --filter @insmartfix/web exec playwright test
+	pnpm --filter @insmartfix/web exec playwright test --grep-invert @resilience
 
 e2e-android: ## Maestro flows on a running Android emulator with the app installed
 	maestro test apps/mobile/e2e

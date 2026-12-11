@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Release-build cold start on a running Android emulator (NFR-1, M6-T6, proposed T-PERF-3).
+ * Release-build cold start on a running Android emulator (NFR-1, M6-T6, T-PERF-3).
  * Usage: node apps/mobile/perf/coldstart.mjs [--runs 5] [--budget 2500] [--out coldstart.json]
- * Force-stops the app, drops the page cache hint, launches with `am start -W` and reads TotalTime.
- * Exits 1 when the median exceeds the budget, or when no sample could be taken.
+ * Force-stops the app, launches with `am start -W` and reads TotalTime.
+ * Exits 1 when the median is not under the budget, or when any run is invalid or no sample could be taken.
  */
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
@@ -17,12 +17,15 @@ const arg = (name, fallback) => {
 const runs = Number(arg('runs', '5'));
 const budget = Number(arg('budget', '2500'));
 const out = arg('out', 'coldstart-android.json');
+if (!Number.isInteger(runs) || runs < 1 || !Number.isFinite(budget) || budget <= 0) {
+  console.error('--runs must be a positive integer and --budget a positive number (ms)');
+  process.exit(2);
+}
 
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8' });
 const samples = [];
 for (let i = 0; i < runs; i += 1) {
   adb('shell', 'am', 'force-stop', PKG);
-  adb('shell', 'am', 'kill', PKG);
   const res = adb(
     'shell',
     'am',
@@ -40,8 +43,8 @@ for (let i = 0; i < runs; i += 1) {
   else samples.push(t);
   console.log(`cold start ${i + 1}/${runs}: ${t ?? 'n/a'} ms`);
 }
-if (samples.length === 0) {
-  console.error('No cold-start samples were taken');
+if (samples.length < runs) {
+  console.error(`${runs - samples.length} of ${runs} runs were not valid cold starts`);
   process.exit(1);
 }
 const summary = summarize(samples, budget);

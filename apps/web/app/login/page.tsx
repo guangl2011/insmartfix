@@ -1,4 +1,4 @@
-import { SessionSweep } from '@/src/account';
+import { PendingWipe } from '@/src/account';
 import { loginNotice } from '@/src/account/notices';
 import { LoginForm } from '@/src/auth/LoginForm';
 
@@ -20,7 +20,7 @@ export default async function LoginPage({
           {notice}
         </p>
       ) : null}
-      <SessionSweep />
+      <PendingWipe />
       <LoginForm />
     </main>
   );

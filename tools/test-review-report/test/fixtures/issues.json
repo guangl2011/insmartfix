@@ -1,0 +1,29 @@
+[
+  [
+    {
+      "number": 12,
+      "title": "Gate leaks 403 vs 404",
+      "html_url": "https://example.test/12",
+      "state": "open",
+      "labels": [{ "name": "bug" }, { "name": "P1" }]
+    },
+    {
+      "number": 13,
+      "title": "A PR",
+      "html_url": "u",
+      "state": "open",
+      "pull_request": {},
+      "labels": ["bug", "P0"]
+    },
+    {
+      "number": 14,
+      "title": "Not a bug",
+      "html_url": "u",
+      "state": "open",
+      "labels": ["enhancement", "P0"]
+    },
+    { "number": 15, "title": "No severity", "html_url": "u", "state": "open", "labels": ["bug"] },
+    { "number": 16, "title": "Closed", "html_url": "u", "state": "closed", "labels": ["bug", "P0"] }
+  ],
+  [{ "number": 3, "title": "Old P3", "html_url": "u3", "state": "open", "labels": ["bug", "p3"] }]
+]

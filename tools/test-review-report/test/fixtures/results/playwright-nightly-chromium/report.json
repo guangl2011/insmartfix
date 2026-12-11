@@ -1,0 +1,26 @@
+{
+  "suites": [
+    {
+      "title": "auth.spec.ts",
+      "specs": [
+        {
+          "title": "T-AUTH-1 login",
+          "tests": [{ "results": [{ "status": "failed" }, { "status": "passed" }] }]
+        },
+        {
+          "title": "T-COMP-3 draft survives reload",
+          "tests": [{ "results": [{ "status": "passed" }] }]
+        },
+        { "title": "T-AUTH-13 logout", "tests": [{ "results": [{ "status": "skipped" }] }] }
+      ],
+      "suites": [
+        {
+          "title": "nested",
+          "specs": [
+            { "title": "T-AUTH-6 on web", "tests": [{ "results": [{ "status": "passed" }] }] }
+          ]
+        }
+      ]
+    }
+  ]
+}

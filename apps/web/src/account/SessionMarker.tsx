@@ -1,8 +1,14 @@
 'use client';
 import { useEffect } from 'react';
-import { createBrowserApi, type BrowserApiOptions } from '../data/browser';
 import { useMe } from '../shell/IdentityProvider';
-import { clearSessionMarker, readSessionMarker, wipeUserData, writeSessionMarker } from './wipe';
+import {
+  clearPendingWipe,
+  markPendingWipe,
+  readPendingWipe,
+  readSessionMarker,
+  wipeUserData,
+  writeSessionMarker,
+} from './wipe';
 
 /**
  * Inside the signed-in frame: records whose session this browser holds. If the marker names a
@@ -16,7 +22,12 @@ export function SessionMarker() {
     void (async () => {
       try {
         const previous = await readSessionMarker();
-        if (previous && previous !== userId) await wipeUserData(previous).catch(() => {});
+        // This user is signed in again: a stale sign-out retry for them must never wipe new work.
+        if ((await readPendingWipe()) === userId) await clearPendingWipe();
+        if (previous && previous !== userId) {
+          // A failed wipe is remembered (before the marker is overwritten) so /login retries it.
+          await wipeUserData(previous).catch(() => markPendingWipe(previous).catch(() => {}));
+        }
         if (live) await writeSessionMarker(userId);
       } catch {
         /* storage blocked: nothing is cached either */
@@ -30,37 +41,27 @@ export function SessionMarker() {
 }
 
 /**
- * On /login: if this browser last held a session and the API now says that session is dead (401),
- * it expired or was revoked, so that user's data is wiped (policy in `wipe.ts`). Offline or a server
- * error proves nothing, so then nothing is deleted and the marker stays for the next visit. A live
- * session that merely opened /login keeps its data.
+ * On /login: finishes a sign-out wipe that failed earlier (a storage error), so a contractor who
+ * signed out never leaves their data behind. It makes no request. A session that merely EXPIRED is
+ * not touched: the same user signing in again resumes their unsent reports (FR-7.2), and another
+ * user signing in wipes this user's data first (`SessionMarker`).
  */
-export function SessionSweep({ api }: { api?: BrowserApiOptions } = {}) {
-  const origin = api?.origin;
-  const fetchImpl = api?.fetchImpl;
+export function PendingWipe() {
   useEffect(() => {
-    let live = true;
     void (async () => {
       try {
-        const userId = await readSessionMarker();
+        const userId = await readPendingWipe();
         if (!userId) return;
-        const res = await createBrowserApi({ origin, fetchImpl }).GET('/v1/me');
-        if (!live || res.response.status !== 401) return;
-        // A sign-in may have landed while the request was out: never sweep a session that moved on.
-        if ((await readSessionMarker()) !== userId || !live) return;
-        const wiped = await wipeUserData(userId).then(
+        const done = await wipeUserData(userId).then(
           () => true,
           () => false,
         );
-        // A failed wipe keeps the marker so the next visit retries it.
-        if (wiped && (await readSessionMarker()) === userId) await clearSessionMarker();
+        // Clear on success even if the page has unmounted (StrictMode, fast sign-in).
+        if (done && (await readPendingWipe()) === userId) await clearPendingWipe();
       } catch {
-        /* offline or unreachable: keep everything */
+        /* storage blocked: nothing is cached either */
       }
     })();
-    return () => {
-      live = false;
-    };
-  }, [origin, fetchImpl]);
+  }, []);
   return null;
 }
