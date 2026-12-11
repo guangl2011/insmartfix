@@ -1,6 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { emptyCompletionDraft, type CompletionDraft, type DraftPart } from '@insmartfix/core';
+import {
+  COMPLETION_LIMITS,
+  emptyCompletionDraft,
+  type CompletionDraft,
+  type DraftPart,
+  type DraftPhoto,
+} from '@insmartfix/core';
 import { useShellPorts } from '../shell';
 import { getDraftStore } from './draftStore';
 
@@ -33,7 +39,21 @@ export function coerceDraft(data: unknown, technicianId: string): CompletionDraf
     notes: typeof d.notes === 'string' ? d.notes : '',
     technician_id:
       typeof d.technician_id === 'string' && d.technician_id ? d.technician_id : technicianId,
-    photos: base.photos,
+    photos: Array.isArray(d.photos)
+      ? d.photos
+          .flatMap((p): DraftPhoto[] => {
+            if (typeof p !== 'object' || p === null) return [];
+            const r = p as Record<string, unknown>;
+            if (typeof r.local_id !== 'string' || !r.local_id) return [];
+            return [
+              {
+                local_id: r.local_id,
+                ...(typeof r.photo_id === 'string' ? { photo_id: r.photo_id } : {}),
+              },
+            ];
+          })
+          .slice(0, COMPLETION_LIMITS.photosMax)
+      : base.photos,
   };
 }
 

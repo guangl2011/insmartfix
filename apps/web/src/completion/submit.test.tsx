@@ -8,6 +8,8 @@ import { IdentityProvider, ShellProvider, type ShellPorts } from '../shell';
 import { CompletionScreen, COMPLETION_COPY } from './CompletionScreen';
 import { getDraftStore, resetDraftStoreForTests } from './draftStore';
 import { disposeLiveQueue, resetLiveQueueForTests } from './liveQueue';
+import { QueueRunner } from './QueueRunner';
+import { coerceDraft } from './useCompletionDraft';
 
 const replace = vi.fn();
 const router = { push: vi.fn(), replace, refresh: vi.fn() };
@@ -80,6 +82,8 @@ function setup(
     photos?: Route;
     online?: boolean;
     image?: ReturnType<typeof imageDeps>;
+    store?: ReturnType<typeof createPhotoStore>;
+    runner?: boolean;
   } = {},
 ) {
   online = opts.online ?? true;
@@ -117,22 +121,29 @@ function setup(
     }
     return Response.json({ server_time: new Date(NOW).toISOString(), failure_codes: CODES });
   };
-  const store = createPhotoStore(memoryKv());
+  const store = opts.store ?? createPhotoStore(memoryKv());
   const image = opts.image ?? imageDeps();
-  const view = render(
+  const tree = (screenShown: boolean) => (
     <ShellProvider ports={ports}>
       <IdentityProvider me={ME}>
-        <CompletionScreen
-          detail={detail}
-          api={{ origin: 'http://app.test', fetchImpl }}
-          photoStore={store}
-          imageDeps={image.deps}
-        />
+        {opts.runner ? (
+          <QueueRunner deps={{ api: { origin: 'http://app.test', fetchImpl }, photos: store }} />
+        ) : null}
+        {screenShown ? (
+          <CompletionScreen
+            detail={detail}
+            api={{ origin: 'http://app.test', fetchImpl }}
+            photoStore={store}
+            imageDeps={image.deps}
+          />
+        ) : null}
       </IdentityProvider>
-    </ShellProvider>,
+    </ShellProvider>
   );
+  const view = render(tree(true));
   return {
     view,
+    leaveForm: () => view.rerender(tree(false)),
     user: userEvent.setup(),
     completes,
     completeBodies,
@@ -502,5 +513,114 @@ describe('T-PHOTO-1 (W): photos are resized, limited to 4 and queued ahead of th
     await user.upload(screen.getByTestId('photo-input-library'), file());
     await screen.findByTestId('photo-0');
     expect(await axeViolations(view.container)).toEqual([]);
+  });
+});
+
+describe('review fixes (FR-7.2, FR-7.3, FR-7.7)', () => {
+  const file = (name = 'p.jpg') => new File(['x'], name, { type: 'image/jpeg' });
+
+  it('keeps the photos of a stored draft, validated and capped at 4 (reload restores them)', () => {
+    const d = coerceDraft(
+      {
+        photos: [
+          { local_id: 'a' },
+          { local_id: 'b', photo_id: 'srv-b' },
+          { local_id: '' },
+          'junk',
+          { local_id: 'c' },
+          { local_id: 'd' },
+          { local_id: 'e' },
+        ],
+      },
+      'Marco',
+    );
+    expect(d.photos.map((p) => p.local_id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(d.photos[1]).toEqual({ local_id: 'b', photo_id: 'srv-b' });
+    expect(coerceDraft({ photos: 'x' }, 'Marco').photos).toEqual([]);
+  });
+
+  it('after a reload the photos are still on the form, with previews', async () => {
+    const store = createPhotoStore(memoryKv());
+    const a = setup({ store });
+    await screen.findByTestId('photo-picker');
+    await a.user.upload(screen.getByTestId('photo-input-library'), file());
+    await screen.findByTestId('photo-0');
+    await act(async () => {
+      await getDraftStore().flush();
+    });
+    a.view.unmount();
+    resetLiveQueueForTests();
+    resetDraftStoreForTests(null);
+    setup({ store });
+    expect(await screen.findByTestId('photo-0')).toBeInTheDocument();
+    expect(await screen.findByRole('img')).toHaveAttribute('src', 'blob:x');
+    expect(screen.getByTestId('photo-count')).toHaveTextContent('1 of 4 photos');
+  });
+
+  it('Remove and Submit wait while a photo is being prepared (no stale list can bring one back)', async () => {
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const slow = imageDeps();
+    const decode = slow.deps.decode;
+    slow.deps.decode = async (f) => (await gate, decode(f));
+    const { user } = setup({ image: slow });
+    await screen.findByTestId('photo-picker');
+    await user.upload(screen.getByTestId('photo-input-library'), file());
+    expect(await screen.findByText('Preparing photo…')).toBeInTheDocument();
+    expect(screen.getByTestId('action-primary')).toBeDisabled();
+    release();
+    await screen.findByTestId('photo-0');
+    expect(screen.getByTestId('action-primary')).toBeEnabled();
+  });
+
+  it('a photo the server refuses for good says so; removing it clears the way to submit', async () => {
+    const { user, completes } = setup({
+      photos: () => failure(415, 'UNSUPPORTED_MEDIA_TYPE'),
+    });
+    await fillValid(user);
+    await user.upload(screen.getByTestId('photo-input-library'), file());
+    await screen.findByTestId('photo-0');
+    await submit(user);
+    expect(await screen.findByTestId('completion-photo')).toHaveTextContent(
+      COMPLETION_COPY.photoRejected,
+    );
+    expect(completes).toHaveLength(0);
+    await user.click(screen.getByTestId('photo-0-remove'));
+    await waitFor(() => expect(screen.queryByTestId('completion-photo')).not.toBeInTheDocument());
+    await submit(user);
+    expect(await screen.findByTestId('completion-success')).toBeInTheDocument();
+    expect(completes).toHaveLength(1);
+  });
+
+  it('a retry after an expired session that now fails for another reason says "Couldn\'t submit"', async () => {
+    const { user } = setup({
+      complete: (_r, n) => (n === 1 ? failure(401, 'UNAUTHENTICATED') : failure(500)),
+    });
+    await fillValid(user);
+    await submit(user);
+    await waitFor(() => expect(screen.getByTestId('completion-auth')).not.toBeEmptyDOMElement());
+    await submit(user); // "Retry submit"
+    expect(await screen.findByTestId('completion-failed')).toBeInTheDocument();
+    expect(screen.getByTestId('completion-auth')).toBeEmptyDOMElement();
+  });
+
+  it('the queue keeps retrying after the form is closed, while the runner is mounted', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0); // backoff of 1 s
+    try {
+      const { user, completes, leaveForm } = setup({
+        runner: true,
+        complete: (_r, n) => (n === 1 ? failure(500) : OK()),
+      });
+      await fillValid(user);
+      await submit(user);
+      await screen.findByTestId('completion-failed');
+      leaveForm();
+      await waitFor(() => expect(completes).toHaveLength(2), { timeout: 4000 });
+      expect(completes[1]!.headers.get('idempotency-key')).toBe(
+        completes[0]!.headers.get('idempotency-key'),
+      );
+    } finally {
+      vi.restoreAllMocks();
+    }
   });
 });

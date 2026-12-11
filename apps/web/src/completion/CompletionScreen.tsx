@@ -34,6 +34,8 @@ export const COMPLETION_COPY = {
   offline: "You're offline. Your entries are saved on this device.",
   queued: "Saved — will submit when you're back online.",
   failed: "Couldn't submit — your entry is saved.",
+  photoRejected:
+    "A photo couldn't be sent. Remove it, then submit again. Your other entries are saved.",
   rejected: "The server couldn't accept this report. Check your entries and submit again.",
   conflict: 'This job was already completed. Nothing more to send.',
   auth: 'Sign in to send your saved report.',
@@ -71,6 +73,7 @@ export function CompletionScreen({
   const me = useMe();
   const online = useOnline();
   const { connectivity } = useShellPorts();
+  const isOnline = useCallback(() => connectivity.isOnline(), [connectivity]);
   const toLogin = useCallback(() => router.replace('/login'), [router]);
   const { draft, restored, update, saveNow } = useCompletionDraft(
     me.user_id,
@@ -99,7 +102,7 @@ export function CompletionScreen({
     woId: detail.wo_id,
     draft,
     codes: failure.codes,
-    online: () => connectivity.isOnline(),
+    isOnline,
     saveNow,
   });
   const { phase } = sub;
@@ -240,6 +243,9 @@ export function CompletionScreen({
             onRetry={() => void sub.retry()}
           />
         ) : null}
+        {phase === 'photo' ? (
+          <ErrorState data-testid="completion-photo" message={COMPLETION_COPY.photoRejected} />
+        ) : null}
         {phase === 'rejected' ? (
           <ErrorState
             data-testid="completion-rejected"
@@ -300,7 +306,7 @@ export function CompletionScreen({
                       assetName={detail.asset.name}
                       onPick={(f) => void onPickPhoto(f)}
                       onRemove={onRemovePhoto}
-                      disabled={phase === 'submitting'}
+                      disabled={phase === 'submitting' || photoBusy || sent}
                     />
                   }
                   picker={
@@ -338,7 +344,7 @@ export function CompletionScreen({
         label={finished ? 'Back to Inbox' : sent ? 'Retry submit' : 'Submit'}
         busy={phase === 'submitting'}
         busyLabel="Submitting…"
-        disabled={!finished && draft === null}
+        disabled={!finished && (draft === null || photoBusy)}
         hint={finished ? undefined : COMPLETION_COPY.hint}
         onPrimary={finished ? toInbox : () => void (sent ? sub.retry() : onSubmit())}
         secondary={

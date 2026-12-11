@@ -26,6 +26,9 @@ interface Live {
   queue: OfflineQueue;
   photos: PhotoStore;
   offPhotos: () => void;
+  /** How many mounted components want the queue running (screen + runner); one `start()`. */
+  users: number;
+  stop: (() => void) | null;
 }
 
 let live: Live | null = null;
@@ -51,7 +54,7 @@ function create(
   const offPhotos = queue.subscribe((e) => {
     if (e.type === 'completed') void photos.removeForWorkOrder(userId, e.woId).catch(() => {});
   });
-  return { userId, queue, photos, offPhotos };
+  return { userId, queue, photos, offPhotos, users: 0, stop: null };
 }
 
 /**
@@ -74,6 +77,8 @@ export async function disposeLiveQueue(): Promise<void> {
   live = null;
   if (!l) return;
   l.offPhotos();
+  l.stop?.();
+  l.stop = null;
   await l.queue.dispose();
 }
 
@@ -95,6 +100,7 @@ export async function wipeQueueForUser(
 
 export function resetLiveQueueForTests(): void {
   live?.offPhotos();
+  live?.stop?.();
   live = null;
 }
 
@@ -107,6 +113,20 @@ export function useLiveQueue(userId: string, deps: LiveQueueDeps = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [userId, connectivity, visibility],
   );
-  useEffect(() => value.queue.start(), [value]);
+  // One `start()` shared by every user of the queue: stopping it when the form closes would also
+  // cancel the retry timer that the runner (still mounted) depends on.
+  useEffect(() => {
+    const l = live;
+    if (!l || l.queue !== value.queue) return;
+    l.users += 1;
+    l.stop ??= l.queue.start();
+    return () => {
+      l.users -= 1;
+      if (l.users === 0) {
+        l.stop?.();
+        l.stop = null;
+      }
+    };
+  }, [value]);
   return value;
 }

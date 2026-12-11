@@ -54,6 +54,9 @@ export const browserImageDeps: ImageDeps = {
     canvas.height = height;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('No 2D canvas');
+    // JPEG has no alpha: a transparent PNG would turn black without a white ground.
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
     ctx.drawImage(source as CanvasImageSource, 0, 0, width, height);
     return new Promise<Blob>((resolve, reject) =>
       canvas.toBlob(

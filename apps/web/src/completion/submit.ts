@@ -25,6 +25,8 @@ export type SubmitPhase =
   | 'failed'
   /** The server refused this report (4xx): editing and submitting again makes a new report. */
   | 'rejected'
+  /** A photo was refused for good (too large, wrong type, gone from the device): remove it. */
+  | 'photo'
   /** The session expired; the report is kept and sent after signing in. */
   | 'auth'
   /** The job was completed already (another submit won). */
@@ -46,22 +48,25 @@ export interface SubmitState {
 
 const completionOf = (items: QueueItem[], woId: string) =>
   items.find((i) => i.kind === 'complete' && i.woId === woId);
+const hasDeadPhoto = (items: QueueItem[], woId: string) =>
+  items.some((i) => i.kind === 'photo_upload' && i.woId === woId && i.status === 'dead');
 
 export function useSubmit(opts: {
   queue: OfflineQueue;
   woId: string;
   draft: CompletionDraft | null;
   codes: readonly FailureCode[];
-  online: () => boolean;
+  isOnline: () => boolean;
   /** Writes the draft now (so a reload during the send loses nothing). */
   saveNow: () => Promise<boolean>;
 }): SubmitState {
-  const { queue, woId, draft, codes, online, saveNow } = opts;
+  const { queue, woId, draft, codes, isOnline, saveNow } = opts;
   const [phase, setPhase] = useState<SubmitPhase>('editing');
   const [attempted, setAttempted] = useState(false);
   const [label, setLabel] = useState<string | null>(null);
   const busy = useRef(false);
   const phaseRef = useRef(phase);
+  const authSeen = useRef(false);
   useEffect(() => {
     phaseRef.current = phase;
   }, [phase]);
@@ -73,18 +78,21 @@ export function useSubmit(opts: {
       if (!left) return 'done';
       if (left.status === 'dead')
         return left.lastError?.code === 'ALREADY_COMPLETED' ? 'conflict' : 'rejected';
-      if (prev === 'auth') return 'auth';
-      return left.lastError && online() ? 'failed' : 'queued';
+      // A 401 leaves no trace on the item: the queue's `auth_required` event is the signal.
+      if (authSeen.current) return 'auth';
+      return left.lastError && isOnline() ? 'failed' : 'queued';
     },
-    [online],
+    [isOnline],
   );
 
   useEffect(() => {
     let live = true;
     // A report queued earlier (offline, or before a reload) is still waiting for this job.
     void queue.list().then((items) => {
+      if (!live || phaseRef.current !== 'editing') return;
+      if (hasDeadPhoto(items, woId)) return setPhase('photo');
       const left = completionOf(items, woId);
-      if (live && left && phaseRef.current === 'editing') setPhase(settle(left, 'editing'));
+      if (left) setPhase(settle(left, 'editing'));
     });
     const off = queue.subscribe((e) => {
       if (e.type === 'completed' && e.woId === woId) {
@@ -92,11 +100,17 @@ export function useSubmit(opts: {
         setPhase('done');
       }
       if (e.type === 'dead' && e.item.woId === woId)
-        // A dead photo holds the completion back: Retry resends it (a dead completion is final).
+        // A dead photo holds the completion back until the contractor removes it.
         setPhase((p) =>
-          p === 'done' ? p : e.item.kind === 'photo_upload' ? 'failed' : settle(e.item, 'editing'),
+          p === 'done' ? p : e.item.kind === 'photo_upload' ? 'photo' : settle(e.item, 'editing'),
         );
-      if (e.type === 'auth_required') setPhase((p) => (p === 'done' ? p : 'auth'));
+      // The photo was removed (its queued upload dropped): the way is clear again.
+      if (e.type === 'changed')
+        setPhase((p) => (p === 'photo' && !hasDeadPhoto(e.items, woId) ? 'editing' : p));
+      if (e.type === 'auth_required') {
+        authSeen.current = true;
+        setPhase((p) => (p === 'done' ? p : 'auth'));
+      }
     });
     return () => {
       live = false;
@@ -106,9 +120,13 @@ export function useSubmit(opts: {
 
   const afterSend = useCallback(
     async (prev: SubmitPhase) => {
-      const left = completionOf(await queue.list(), woId);
-      // An event during the send (auth_required) may already have moved the phase on: keep it.
-      setPhase((p) => (p === 'done' ? p : settle(left, p === 'submitting' ? prev : p)));
+      const items = await queue.list();
+      const left = completionOf(items, woId);
+      setPhase((p) => {
+        if (p === 'done' || p === 'photo') return p; // a dead photo event arrived during the send
+        if (hasDeadPhoto(items, woId)) return 'photo';
+        return settle(left, p === 'submitting' ? prev : p);
+      });
     },
     [queue, woId, settle],
   );
@@ -118,6 +136,7 @@ export function useSubmit(opts: {
     busy.current = true;
     try {
       setAttempted(true);
+      authSeen.current = false;
       await saveNow().catch(() => false);
       const result = validateCompletion(draft, codes);
       if (!result.valid) return { invalid: result.errors };
@@ -139,12 +158,9 @@ export function useSubmit(opts: {
     busy.current = true;
     const prev = phaseRef.current;
     try {
+      authSeen.current = false;
       setPhase('submitting');
       const mine = (await queue.list()).filter((i) => i.woId === woId);
-      // A dead photo (413/415) blocks the completion behind it: retry it as well. `retry` skips
-      // the backoff and resends the SAME body with the SAME key.
-      for (const item of mine.filter((i) => i.kind === 'photo_upload' && i.status === 'dead'))
-        await queue.retry(item.id);
       const left = mine.find((i) => i.kind === 'complete');
       if (left) await queue.retry(left.id);
       else await queue.flush();
