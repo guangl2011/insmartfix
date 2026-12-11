@@ -1,0 +1,121 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  createPhotoStore,
+  fitWithin,
+  MAX_PHOTO_EDGE,
+  PhotoError,
+  preparePhoto,
+  type KeyValue,
+} from './photos';
+
+function memoryKv(): KeyValue & { map: Map<string, Blob> } {
+  const map = new Map<string, Blob>();
+  return {
+    map,
+    get: async (k) => map.get(k),
+    set: async (k, v) => void map.set(k, v),
+    del: async (k) => void map.delete(k),
+    keys: async () => [...map.keys()],
+  };
+}
+
+describe('T-PHOTO-1 (W): resize to at most 2048 px on the long edge (FR-7.7)', () => {
+  it('scales the long edge down to 2048 and keeps the aspect ratio', () => {
+    expect(fitWithin(4000, 3000)).toEqual({ width: 2048, height: 1536 });
+    expect(fitWithin(3000, 4000)).toEqual({ width: 1536, height: 2048 });
+    expect(MAX_PHOTO_EDGE).toBe(2048);
+  });
+
+  it('never upscales a small photo', () => {
+    expect(fitWithin(800, 600)).toEqual({ width: 800, height: 600 });
+    expect(fitWithin(2048, 2048)).toEqual({ width: 2048, height: 2048 });
+  });
+
+  it('preparePhoto draws at the fitted size and returns a JPEG', async () => {
+    const encode = vi.fn(async (_s: unknown, w: number, h: number) => {
+      void w;
+      void h;
+      return new Blob(['x'], { type: 'image/jpeg' });
+    });
+    const close = vi.fn();
+    const out = await preparePhoto(new File(['a'], 'a.png', { type: 'image/png' }), {
+      decode: async () => ({ width: 4000, height: 3000, source: {}, close }),
+      encode,
+    });
+    expect(out.type).toBe('image/jpeg');
+    expect(encode).toHaveBeenCalledWith({}, 2048, 1536);
+    expect(close).toHaveBeenCalled();
+  });
+
+  it('refuses a file that is not an image, an empty file and an undecodable one', async () => {
+    const deps = {
+      decode: async () => ({ width: 1, height: 1, source: {}, close() {} }),
+      encode: async () => new Blob(['x'], { type: 'image/jpeg' }),
+    };
+    await expect(
+      preparePhoto(new File(['a'], 'a.pdf', { type: 'application/pdf' }), deps),
+    ).rejects.toMatchObject({ reason: 'type' });
+    await expect(
+      preparePhoto(new File([], 'a.jpg', { type: 'image/jpeg' }), deps),
+    ).rejects.toBeInstanceOf(PhotoError);
+    await expect(
+      preparePhoto(new File(['a'], 'a.heic', { type: 'image/heic' }), {
+        ...deps,
+        decode: async () => {
+          throw new Error('cannot decode');
+        },
+      }),
+    ).rejects.toMatchObject({ reason: 'decode' });
+  });
+
+  it('refuses a result over the 10 MB server limit', async () => {
+    const big = { size: 10 * 1024 * 1024 + 1, type: 'image/jpeg' } as Blob;
+    await expect(
+      preparePhoto(new File(['a'], 'a.jpg', { type: 'image/jpeg' }), {
+        decode: async () => ({ width: 10, height: 10, source: {}, close() {} }),
+        encode: async () => big,
+      }),
+    ).rejects.toMatchObject({ reason: 'too_large' });
+  });
+});
+
+describe('photo store (queued blobs live on the device)', () => {
+  it('keeps a photo per user and work order, and reads it back', async () => {
+    const kv = memoryKv();
+    const store = createPhotoStore(kv);
+    const blob = new Blob(['jpg'], { type: 'image/jpeg' });
+    const id = await store.put('u1', 'wo-1', blob);
+    expect(await store.read('u1', id)).toBe(blob);
+    await expect(store.read('u1', 'photo:u1:nope')).rejects.toThrow('missing');
+    // L1: an id that is not this user's is refused, never read or deleted.
+    await expect(store.read('u2', id)).rejects.toThrow('does not belong');
+    await expect(store.remove('u2', id)).rejects.toThrow('does not belong');
+    expect(await store.read('u1', id)).toBe(blob);
+  });
+
+  it('removes one photo, a work order and a whole user without touching others', async () => {
+    const kv = memoryKv();
+    const store = createPhotoStore(kv);
+    const b = () => new Blob(['x'], { type: 'image/jpeg' });
+    const a1 = await store.put('u1', 'wo-1', b());
+    await store.put('u1', 'wo-1', b());
+    const a2 = await store.put('u1', 'wo-2', b());
+    const other = await store.put('u2', 'wo-1', b());
+    await store.remove('u1', a1);
+    expect(kv.map.size).toBe(3);
+    await store.removeForWorkOrder('u1', 'wo-1');
+    expect([...kv.map.keys()].sort()).toEqual([a2, other].sort());
+    await store.removeAll('u1');
+    expect([...kv.map.keys()]).toEqual([other]);
+  });
+
+  it("a user id with separators cannot reach another user's photos", async () => {
+    const kv = memoryKv();
+    const store = createPhotoStore(kv);
+    const b = new Blob(['x'], { type: 'image/jpeg' });
+    const other = await store.put('u1:x', 'wo', b);
+    await store.put('u1', 'wo', b);
+    await store.removeAll('u1');
+    expect([...kv.map.keys()]).toEqual([other]);
+  });
+});

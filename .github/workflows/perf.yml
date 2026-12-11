@@ -1,0 +1,118 @@
+# API load test, T-PERF-1 (NFR-1): p95 < 300 ms at 50 rps (M6-T4).
+#
+# - `ephemeral`: always. The ci-ephemeral compose stack (api + postgres + minio), seeded, 2 minutes.
+#   Runner hardware is not staging, so this is trend data with the same threshold, not the T-PERF-1
+#   result of record.
+# - `staging`: only when the `staging` environment is configured (spec D8; secrets/vars below).
+#   10 minutes at 50 rps, the T-PERF-1 run of record. Skipped, with a warning naming what is
+#   missing, until then.
+#
+# Called from nightly.yml; also runnable by hand. Environment `staging` needs: variable API_URL and
+# secret SEED_PASSWORD (the password of the seeded accounts; `make seed ENV=staging` uses the same
+# secret). This replaces the old repository variable STAGING_API_URL, which is no longer read.
+name: Perf
+
+on:
+  workflow_call:
+  workflow_dispatch:
+    inputs:
+      duration:
+        description: Duration of the ephemeral run (staging always runs 10m)
+        type: string
+        default: 2m
+
+permissions:
+  contents: read
+
+env:
+  K6_NO_USAGE_REPORT: 'true'
+
+jobs:
+  ephemeral:
+    name: k6 · ci-ephemeral compose stack (trend)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start the stack and seed it
+        run: |
+          SEED_PASSWORD=$(openssl rand -hex 16)
+          echo "::add-mask::$SEED_PASSWORD"
+          echo "SEED_PASSWORD=$SEED_PASSWORD" >> "$GITHUB_ENV"
+          cp infra/.env.example infra/.env
+          docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300 api
+          SEED_PASSWORD=$SEED_PASSWORD make seed
+      - uses: grafana/setup-k6-action@43b9fc21641a76002687994433dd586f56e791b1 # v1.2.2
+      - name: k6 run (T-PERF-1 mix, read p95 < 300 ms)
+        env:
+          DURATION: ${{ inputs.duration || '2m' }}
+        run: |
+          k6 run -e BASE_URL=http://localhost:8000 -e RATE=50 -e DURATION="$DURATION" \
+            --summary-export k6-ephemeral.json infra/k6/api-load.js
+      - name: Summary
+        if: always()
+        run: |
+          test -f k6-ephemeral.json || exit 0
+          {
+            echo '### k6 on the compose stack (trend data, not staging)'
+            jq -r '.metrics["http_req_duration{scenario:reads}"] | "reads p95 \(."p(95)") ms, avg \(.avg) ms, max \(.max) ms"' k6-ephemeral.json
+            jq -r '.metrics.http_reqs | "requests \(.count) at \(.rate) rps"' k6-ephemeral.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: k6-ephemeral
+          path: k6-ephemeral.json
+          if-no-files-found: ignore
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f infra/docker-compose.yml down -v
+
+  staging:
+    # Runs in the `staging` environment but only does work when it holds API_URL and SEED_PASSWORD
+    # (spec D8); otherwise one warning names what is missing and the job passes.
+    name: k6 · staging, 10 min at 50 rps (T-PERF-1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: staging
+    env:
+      BASE_URL: ${{ vars.API_URL }}
+      SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+    steps:
+      - id: cfg
+        run: |
+          missing=()
+          [ -n "$BASE_URL" ] || missing+=(API_URL)
+          [ -n "$SEED_PASSWORD" ] || missing+=(SEED_PASSWORD)
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            msg="k6 on staging skipped (spec D8): missing in the 'staging' environment: ${missing[*]}. T-PERF-1 is not yet measured on staging."
+            echo "::warning title=k6 staging blocked::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.cfg.outputs.configured == 'true'
+      - uses: grafana/setup-k6-action@43b9fc21641a76002687994433dd586f56e791b1 # v1.2.2
+        if: steps.cfg.outputs.configured == 'true'
+      - name: k6 run
+        if: steps.cfg.outputs.configured == 'true'
+        run: |
+          k6 run -e BASE_URL="$BASE_URL" -e RATE=50 -e DURATION=10m \
+            --summary-export k6-staging.json infra/k6/api-load.js
+      - name: Summary
+        if: always() && steps.cfg.outputs.configured == 'true'
+        run: |
+          test -f k6-staging.json || exit 0
+          {
+            echo '### k6 on staging (T-PERF-1)'
+            jq -r '.metrics["http_req_duration{scenario:reads}"] | "reads p95 \(."p(95)") ms, avg \(.avg) ms, max \(.max) ms"' k6-staging.json
+            jq -r '.metrics.http_reqs | "requests \(.count) at \(.rate) rps"' k6-staging.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.cfg.outputs.configured == 'true'
+        with:
+          name: k6-staging
+          path: k6-staging.json
+          if-no-files-found: ignore
