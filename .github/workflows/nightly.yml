@@ -28,7 +28,7 @@ jobs:
   web-e2e-full:
     name: Web E2E full · ${{ matrix.project }} · Playwright vs compose stack over https
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       # One fresh stack per project: the seeded offers are few (TEST_PLAN §5) and every project
       # mutates them, so projects must not share a database. NFR-8: Chrome (Pixel 7, desktop),
@@ -83,7 +83,7 @@ jobs:
         run: pnpm --filter @insmartfix/web exec playwright install --with-deps ${{ matrix.browser }}
       - if: steps.pw-cache.outputs.cache-hit == 'true' && matrix.browser != 'msedge'
         run: pnpm --filter @insmartfix/web exec playwright install-deps ${{ matrix.browser }}
-      # Three phases, each on a freshly reset and seeded stack, because a stack has only a few live
+      # Four phases, each on a freshly reset and seeded stack, because a stack has only a few live
       # offers and the specs use them up (see playwright.stack.config.ts). The smoke goes first so
       # it sees an untouched seed. Every phase runs even if an earlier one failed, and each
       # reports separately in the summary.
@@ -93,6 +93,19 @@ jobs:
           PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/smoke.json
           PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-smoke
         run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep @ring-smoke --update-snapshots=none
+      # Resilience suite (M6-T1: T-COMP-3/4/5, T-PHOTO-2, T-INBOX-4/8, T-SLA-2): offline, 5xx, timeout
+      # and clock skew. It needs the seeded active jobs, which the other phases consume, so it gets
+      # its own fresh stack, and one worker (it asserts the 20 s self-heal on a quiet stack).
+      - name: Reset the stack (resilience phase)
+        if: ${{ !cancelled() }}
+        run: apps/web/e2e-stack/stack.sh reset
+      - name: Resilience suite
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        env:
+          PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/resilience.json
+          PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-resilience
+        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} e2e/resilience --grep @resilience --update-snapshots=none
       - name: Reset the stack (read phase)
         if: ${{ !cancelled() }}
         run: apps/web/e2e-stack/stack.sh reset
@@ -103,7 +116,7 @@ jobs:
           E2E_PHASE: read
           PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/read.json
           PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-read
-        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep-invert @ring-smoke --update-snapshots=none
+        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep-invert "@ring-smoke|@resilience" --update-snapshots=none
       - name: Reset the stack (mutating phase)
         if: ${{ !cancelled() }}
         run: apps/web/e2e-stack/stack.sh reset
@@ -114,12 +127,12 @@ jobs:
           E2E_PHASE: mutating
           PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/mutating.json
           PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-mutating
-        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep-invert @ring-smoke --update-snapshots=none
+        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep-invert "@ring-smoke|@resilience" --update-snapshots=none
       - name: Summary (failed, flaky and skipped tests)
         if: ${{ !cancelled() }}
         run: |
           echo "## ${{ matrix.project }}" >> "$GITHUB_STEP_SUMMARY"
-          node apps/web/e2e-stack/skip-report.mjs pw-results/smoke.json pw-results/read.json pw-results/mutating.json >> "$GITHUB_STEP_SUMMARY"
+          node apps/web/e2e-stack/skip-report.mjs pw-results/smoke.json pw-results/resilience.json pw-results/read.json pw-results/mutating.json >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         run: |
           docker compose -f infra/docker-compose.yml logs --no-color --tail 300

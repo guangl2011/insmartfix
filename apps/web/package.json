@@ -10,8 +10,9 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
-    "e2e": "playwright test",
+    "e2e": "playwright test --grep-invert @resilience",
     "e2e:smoke": "playwright test --grep @smoke",
+    "e2e:resilience": "playwright test e2e/resilience --workers=1 --project=pixel7 --project=desktop",
     "e2e:stack": "playwright test --config playwright.stack.config.ts",
     "e2e:smoke:ring": "playwright test --config playwright.stack.config.ts --grep @ring-smoke",
     "e2e:tls": "node e2e-stack/tls-proxy.mjs"
