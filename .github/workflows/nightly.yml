@@ -1,5 +1,5 @@
 # Nightly on main (DEVELOPMENT_PROCESS §3, TEST_PLAN §2): full web E2E + visual regression,
-# Android emulator and iOS simulator (Maestro), k6 load (perf.yml), OWASP ZAP baseline.
+# Android emulator and iOS simulator (Maestro), k6 load (perf.yml), security pass (security.yml: OWASP ZAP).
 # A failure of a gating job opens/updates a GitHub issue labeled `regression`.
 name: Nightly
 
@@ -309,32 +309,15 @@ jobs:
     name: k6 load (T-PERF-1)
     uses: ./.github/workflows/perf.yml
 
-  zap-baseline:
-    name: OWASP ZAP baseline · web
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Start the stack
-        run: |
-          cp infra/.env.example infra/.env
-          docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300 web
-      - name: ZAP baseline scan
-        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
-        with:
-          target: ${{ vars.STAGING_WEB_URL || 'http://localhost:3000' }}
-          fail_action: false
-          allow_issue_writing: false
-          artifact_name: zap-baseline
-      - name: Fail on High-risk findings (TEST_PLAN §8.4)
-        run: |
-          HIGH=$(jq '[.site[]?.alerts[]? | select(.riskcode == "3")] | length' report_json.json)
-          echo "ZAP high-risk alerts: $HIGH" | tee -a "$GITHUB_STEP_SUMMARY"
-          test "$HIGH" -eq 0
+  security:
+    # M6-T7: ZAP baseline + API scan (0 High), CSP/HSTS, log PII scan on the compose stack; the
+    # release-level auth re-run and audits; staging scans when configured.
+    name: Security pass
+    uses: ./.github/workflows/security.yml
 
   report-regression:
     name: Open regression issue on failure
-    needs: [web-e2e-full, android, ios, perf, zap-baseline]
+    needs: [web-e2e-full, android, ios, perf, security]
     if: failure()
     runs-on: ubuntu-latest
     permissions:

@@ -274,8 +274,10 @@ jobs:
         run: pnpm audit --audit-level high
       - name: Deploy scripts · shellcheck and offline self-test (M6-T9)
         run: |
-          shellcheck -x infra/deploy/*.sh
+          shellcheck -x infra/deploy/*.sh infra/security/*.sh
           infra/deploy/selftest.sh
+      - name: Security check scripts · self-test (M6-T7)
+        run: python3 -I infra/security/test_checks.py
 
   e2e-smoke:
     name: Web E2E smoke · Playwright vs compose stack over https

@@ -1,0 +1,255 @@
+# Security pass (M6-T7; NFR-6, FR-1.2-1.4; TEST_PLAN §8.4).
+#
+# - `stack`: ZAP baseline (web) and ZAP API scan against the ci-ephemeral compose stack, gated on
+#   0 High alerts; CSP/HSTS header verification; log PII scan over the api and web container logs
+#   after real login traffic. Trend/regression run: always.
+# - `staging`: the same ZAP scans and header check against staging, only when the `staging`
+#   environment has variables API_URL and WEB_URL (spec D8; the job warns and passes otherwise). The PII scan is compose-only because
+#   staging logs are not reachable from here.
+# - `release-auth`: release-level re-run of T-AUTH-6 (schemathesis authorization fuzz + gate
+#   matrix), T-AUTH-4, T-AUTH-7 and T-AUTH-8 against real Postgres.
+# - `release-audits`: pip-audit and pnpm audit (gitleaks already scans full history on every PR).
+#
+# Runs on release tags, by hand, and nightly (called from nightly.yml).
+name: Security
+
+on:
+  workflow_call:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: '22'
+  UV_VERSION: '0.11.32'
+
+jobs:
+  stack:
+    name: ZAP, headers, log PII scan · compose stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start the stack and seed it
+        run: |
+          SEED_PASSWORD=$(openssl rand -hex 16)
+          echo "::add-mask::$SEED_PASSWORD"
+          echo "SEED_PASSWORD=$SEED_PASSWORD" >> "$GITHUB_ENV"
+          cp infra/.env.example infra/.env
+          docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300 api web
+          SEED_PASSWORD=$SEED_PASSWORD make seed
+      - name: Exercise login and read traffic (asserts the expected statuses)
+        run: infra/security/exercise.sh http://localhost:8000 http://localhost:3000
+      # The checks below do not stop each other: every outcome is folded into the final gate, so one
+      # failure never hides another. The log scan runs before ZAP so scanner payloads are not in it.
+      - name: Log PII scan (NFR-6 no PII in logs)
+        id: pii
+        continue-on-error: true
+        run: |
+          docker compose -f infra/docker-compose.yml logs --no-color --no-log-prefix api web > container-logs.txt
+          SCAN_NEEDLES="$SEED_PASSWORD,marco@test.insmart.ai,ana@test.insmart.ai,owner@test.insmart.ai,nobody@example.org,wrong-password-1,wrong-password-2,wrong-password-3,not-a-real-token-value" \
+            python3 -I infra/security/pii_scan.py container-logs.txt | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"
+      - name: CSP and HSTS on the web edge
+        id: headers
+        continue-on-error: true
+        run: infra/security/check_headers.sh http://localhost:3000 / /login
+      - name: ZAP baseline · web
+        id: zap_web
+        continue-on-error: true
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: http://localhost:3000
+          fail_action: false
+          allow_issue_writing: false
+          artifact_name: zap-baseline-web
+      - name: ZAP API scan · OpenAPI (unauthenticated)
+        id: zap_api
+        continue-on-error: true
+        run: |
+          mkdir -p zap-wrk && chmod 777 zap-wrk
+          docker run --rm --network host -v "$PWD/zap-wrk:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t http://localhost:8000/openapi.json -f openapi -J zap-api.json -I
+      - name: Gate (0 High alerts per TEST_PLAN §8.4, headers, PII, scans ran)
+        env:
+          OUTCOMES: pii=${{ steps.pii.outcome }} headers=${{ steps.headers.outcome }} zap_web=${{ steps.zap_web.outcome }} zap_api=${{ steps.zap_api.outcome }}
+        run: |
+          echo "Step outcomes: $OUTCOMES" | tee -a "$GITHUB_STEP_SUMMARY"
+          rc=0
+          for o in $OUTCOMES; do
+            case "$o" in *=success) ;; *=skipped) ;; *) echo "::error::${o%%=*} did not succeed (${o#*=})"; rc=1 ;; esac
+          done
+          [ -f report_json.json ] && [ -f zap-wrk/zap-api.json ] || { echo "::error::a ZAP report is missing; an absent scan is not a pass"; exit 1; }
+          python3 -I infra/zap/check_alerts.py report_json.json zap-wrk/zap-api.json | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: security-stack-reports
+          path: |
+            report_json.json
+            report_html.html
+            zap-wrk/zap-api.json
+          if-no-files-found: ignore
+      - name: Stop the stack
+        if: always()
+        run: docker compose -f infra/docker-compose.yml down -v
+
+  staging:
+    # Runs in the `staging` environment but only does work when API_URL and WEB_URL exist there
+    # (spec D8); otherwise one warning names what is missing and the job passes.
+    name: ZAP and headers · staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: staging
+    env:
+      API_URL: ${{ vars.API_URL || vars.STAGING_API_URL }}
+      WEB_URL: ${{ vars.WEB_URL || vars.STAGING_WEB_URL }}
+    steps:
+      - id: cfg
+        run: |
+          missing=()
+          [ -n "$API_URL" ] || missing+=(API_URL)
+          [ -n "$WEB_URL" ] || missing+=(WEB_URL)
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            msg="Security scans on staging skipped (spec D8): missing variables in the 'staging' environment: ${missing[*]}. ZAP on staging is not yet run."
+            echo "::warning title=Staging security scan blocked::$msg"
+            echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.cfg.outputs.configured == 'true'
+      - name: CSP and HSTS on the web edge (HSTS over TLS)
+        id: headers
+        if: steps.cfg.outputs.configured == 'true'
+        continue-on-error: true
+        run: infra/security/check_headers.sh "$WEB_URL" / /login
+      - name: ZAP baseline · web
+        id: zap_web
+        if: steps.cfg.outputs.configured == 'true'
+        continue-on-error: true
+        uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
+        with:
+          target: ${{ vars.WEB_URL || vars.STAGING_WEB_URL }}
+          fail_action: false
+          allow_issue_writing: false
+          artifact_name: zap-baseline-staging-web
+      - name: ZAP API scan · OpenAPI (unauthenticated)
+        id: zap_api
+        if: steps.cfg.outputs.configured == 'true'
+        continue-on-error: true
+        run: |
+          mkdir -p zap-wrk && chmod 777 zap-wrk
+          docker run --rm -v "$PWD/zap-wrk:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+            zap-api-scan.py -t "${API_URL%/}/openapi.json" -f openapi -J zap-api.json -I
+      - name: Gate (0 High alerts per TEST_PLAN §8.4, headers, scans ran)
+        if: steps.cfg.outputs.configured == 'true'
+        env:
+          OUTCOMES: headers=${{ steps.headers.outcome }} zap_web=${{ steps.zap_web.outcome }} zap_api=${{ steps.zap_api.outcome }}
+        run: |
+          rc=0
+          for o in $OUTCOMES; do
+            case "$o" in *=success) ;; *) echo "::error::${o%%=*} did not succeed (${o#*=})"; rc=1 ;; esac
+          done
+          [ -f report_json.json ] && [ -f zap-wrk/zap-api.json ] || { echo "::error::a ZAP report is missing; an absent scan is not a pass"; exit 1; }
+          python3 -I infra/zap/check_alerts.py report_json.json zap-wrk/zap-api.json | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1
+          exit "$rc"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.cfg.outputs.configured == 'true'
+        with:
+          name: security-staging-reports
+          path: |
+            report_json.json
+            report_html.html
+            zap-wrk/zap-api.json
+          if-no-files-found: ignore
+
+  release-auth:
+    name: Release re-run · T-AUTH-6 (schemathesis), T-AUTH-4, T-AUTH-7, T-AUTH-8
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: insmartfix_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U ci -d insmartfix_test"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+      minio:
+        image: bitnamilegacy/minio:2025.7.23
+        env:
+          MINIO_ROOT_USER: ci-minio
+          MINIO_ROOT_PASSWORD: ci-minio-only
+          MINIO_DEFAULT_BUCKETS: insmartfix-test
+        ports: ['9000:9000']
+        options: >-
+          --health-cmd "curl -fsS http://127.0.0.1:9000/minio/health/live"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: apps/api/uv.lock
+      - run: uv --directory apps/api sync --frozen
+      - name: Create the runtime DB role (D10 H-5)
+        env:
+          PGPASSWORD: ci-only
+        run: >-
+          psql -h localhost -U ci -d insmartfix_test -v ON_ERROR_STOP=1 -c
+          "CREATE ROLE insmartfix_app LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOBYPASSRLS
+          PASSWORD 'ci-app-only'"
+      - name: API · identity-gate matrix, schemathesis auth fuzz, login rate limit
+        working-directory: apps/api
+        env:
+          ENV: ci
+          DATABASE_URL: postgresql+psycopg://insmartfix_app:ci-app-only@localhost:5432/insmartfix_test
+          MIGRATIONS_DATABASE_URL: postgresql+psycopg://ci:ci-only@localhost:5432/insmartfix_test
+          REQUIRE_INTEGRATION: '1'
+          S3_ENDPOINT_URL: http://localhost:9000
+          S3_BUCKET: insmartfix-test
+          S3_ACCESS_KEY_ID: ci-minio
+          S3_SECRET_ACCESS_KEY: ci-minio-only
+        run: >-
+          uv run pytest tests/security tests/integration/test_auth_http.py
+          tests/auth/test_login_service.py --no-cov -p no:cacheprovider
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Web · cookie flags (T-AUTH-4), no client-sent identity (T-AUTH-7), client address (T-AUTH-8)
+        run: pnpm --filter @insmartfix/web exec vitest run src/server src/auth --coverage.enabled=false
+
+  release-audits:
+    name: Release re-run · pip-audit, pnpm audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: pip-audit (locked API dependencies, all groups)
+        run: |
+          uv --directory apps/api export --frozen --all-groups --no-emit-project --format requirements-txt -o /tmp/requirements.txt >/dev/null
+          uvx pip-audit==2.10.0 -r /tmp/requirements.txt --disable-pip --require-hashes --strict --progress-spinner off
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: pnpm audit (fail on high/critical)
+        run: pnpm audit --audit-level high
