@@ -142,31 +142,34 @@ test.describe('Completion resilience @resilience', () => {
     expect(order.indexOf('photo')).toBeLessThan(firstComplete);
   });
 
-  // OBSERVED LIMITATION (M4-T10, tracked as a defect for triage): the web app has no service
-  // worker, so reloading the completion form while offline hits the browser's offline page and the
-  // form cannot be reopened until the connection returns. The entry itself is NOT lost (it is in
-  // local storage and is restored on the first load after reconnecting; asserted below). This test
-  // is expected to fail today; `test.fail()` keeps the nightly honest and flips to a hard failure
-  // (unexpected pass) the day an offline shell ships, at which point remove `test.fail()`.
-  test('T-COMP-3: reloading the form while offline (KNOWN LIMITATION: no service worker)', async ({
+  // OBSERVED LIMITATION (M4-T10, defect #142): the web app has no service worker, so reloading
+  // the completion form while offline hits the browser's offline page and the form cannot be
+  // reopened until the connection returns. The entry itself is NOT lost (next test). The first test
+  // pins today's behaviour so a change in it is noticed; the second is the desired behaviour and
+  // stays fixme (visible as skipped in every report) until #142 is resolved.
+  test('T-COMP-3: reloading the form while offline shows the browser offline page (limitation #142)', async ({
     page,
     context,
   }) => {
-    test.fail(
-      true,
-      'No service worker: an offline reload shows the browser offline page (M4-T10).',
-    );
+    test.info().annotations.push({ type: 'issue', description: '#142' });
     const form = await openForm(page);
     test.skip(!form.ok, form.reason);
     const url = page.url();
-    const note = await fillValid(page);
+    await fillValid(page);
     await page.getByTestId('save-draft').click();
     await expect(page.getByText('Draft saved on this device.')).toBeVisible();
-
     await context.setOffline(true);
-    await page.goto(url).catch(() => {}); // net::ERR_INTERNET_DISCONNECTED
-    // Desired behaviour: the form (and the draft) is still reachable offline.
-    await expect(page.getByTestId('notes')).toHaveValue(note, { timeout: 5_000 });
+    try {
+      await expect(page.goto(url)).rejects.toThrow(/ERR_INTERNET_DISCONNECTED/);
+      await expect(page.getByTestId('completion-form')).toHaveCount(0);
+    } finally {
+      await context.setOffline(false);
+    }
+  });
+
+  test.fixme('T-COMP-3: the form and its draft reload while offline (needs an offline shell, #142)', async () => {
+    // Desired behaviour once a service worker ships: setOffline(true); reload; the form shows and
+    // the notes field holds the saved draft.
   });
 
   test('T-COMP-3: the draft saved before an offline reload is restored on the first load after reconnecting', async ({

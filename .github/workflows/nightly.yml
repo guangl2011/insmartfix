@@ -59,23 +59,30 @@ jobs:
         run: pnpm --filter @insmartfix/web exec playwright install --with-deps chromium webkit
       - if: steps.pw-cache.outputs.cache-hit == 'true'
         run: pnpm --filter @insmartfix/web exec playwright install-deps chromium webkit
+      # Resilience suite (M6-T1, T-COMP-3/4/5, T-PHOTO-2, T-INBOX-4/8, T-SLA-2): nightly only, never
+      # in the per-PR smoke. It runs BEFORE the full suite, whose real submits and lifecycle moves
+      # consume the seeded jobs the resilience specs need, and it always runs so a full-suite
+      # failure never hides it. One worker: it asserts the 20 s self-heal on a quiet stack.
+      # Pixel 7 + desktop only: the iPhone 14 (WebKit) project cannot sign in over plain http
+      # (M6-T8 WebKit gap), so it joins when that closes.
+      - name: Playwright resilience suite (offline, 5xx, timeout, clock skew)
+        env:
+          PLAYWRIGHT_HTML_REPORT: playwright-report-resilience
+        run: pnpm --filter @insmartfix/web exec playwright test e2e/resilience --workers=1 --project=pixel7 --project=desktop --reporter=list,html,github
       # Full suite on all projects. Visual-regression specs (toHaveScreenshot, light + dark) join
       # this run as they land in M4; baselines are approved at G2 (TEST_PLAN §8.5).
       - name: Playwright full suite (Pixel 7, iPhone 14, desktop)
+        if: ${{ !cancelled() }}
         run: pnpm --filter @insmartfix/web exec playwright test --update-snapshots=none --grep-invert @resilience
-      # Resilience suite (M6-T1, T-COMP-3/4/5, T-PHOTO-2, T-INBOX-4/8, T-SLA-2): nightly only, never
-      # in the per-PR smoke. One worker, inbox file first, because it asserts the 20 s self-heal
-      # and the 500/timeout cases need a quiet stack. Pixel 7 + desktop: the iPhone 14 (WebKit)
-      # project cannot sign in over plain http (M6-T8 WebKit gap), so it joins when that closes.
-      - name: Playwright resilience suite (offline, 5xx, timeout, clock skew)
-        run: pnpm --filter @insmartfix/web exec playwright test e2e/resilience --workers=1 --project=pixel7 --project=desktop --reporter=list,html,github
       - if: failure()
         run: docker compose -f infra/docker-compose.yml logs --no-color --tail 300
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: playwright-nightly-report
-          path: apps/web/playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/playwright-report-resilience
           if-no-files-found: ignore
 
   android:

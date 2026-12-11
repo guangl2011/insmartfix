@@ -65,7 +65,10 @@ export async function scriptCompletion(page: Page, script: Fault[]) {
   await page.route('**/api/v1/workorders/*/complete', async (route) => {
     const fault = script[Math.min(seen.calls, script.length - 1)]!;
     seen.calls += 1;
-    seen.keys.push(route.request().headers()['idempotency-key'] ?? '');
+    const key = route.request().headers()['idempotency-key'];
+    // A missing key must fail the test, not compare equal to itself as ''.
+    if (!key) throw new Error('completion POST carried no Idempotency-Key');
+    seen.keys.push(key);
     if (fault === 'timeout') return route.abort('timedout');
     if (fault === '500') return route.fulfill(serverError);
     return route.fulfill({

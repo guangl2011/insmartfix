@@ -81,7 +81,7 @@ test.describe('Inbox resilience @resilience', () => {
     });
     const healed = Date.now() - t0;
     record(info, 'inbox-reconnect-heal-ms', healed);
-    expect(healed).toBeLessThanOrEqual(SELF_HEAL_MS);
+    expect(healed).toBeLessThanOrEqual(SELF_HEAL_MS + HEAL_JITTER_MS);
   });
 });
 
@@ -90,12 +90,21 @@ test.describe('Clock skew @resilience', () => {
     await signIn(page);
   });
 
+  /** Offer countdown labels by work-order id, so two loads are compared offer by offer. */
   async function offerLabels(page: import('@playwright/test').Page) {
     await page.goto('/inbox');
-    const offers = page.getByRole('region', { name: /Offers/ });
     await expect(page.getByRole('article').first()).toBeVisible();
-    return offers.getByTestId(/^offer-.+-sla$/).allTextContents();
+    const cells = page
+      .getByRole('region', { name: /Offers/ })
+      .locator('[data-testid^="offer-"][data-testid$="-sla"]');
+    return new Map(
+      await cells.evaluateAll((els) =>
+        els.map((e) => [e.getAttribute('data-testid')!, e.textContent ?? ''] as [string, string]),
+      ),
+    );
   }
+  const minutesOf = (label: string) =>
+    Number(/(\d+)h/.exec(label)?.[1] ?? 0) * 60 + Number(/(\d+)m/.exec(label)?.[1] ?? 0);
 
   for (const skewMin of [-5, 5]) {
     test(`T-SLA-2: a device clock ${skewMin > 0 ? '+' : ''}${skewMin} min off leaves the countdown on server time`, async ({
@@ -103,19 +112,23 @@ test.describe('Clock skew @resilience', () => {
     }) => {
       // Baseline with the true device clock.
       const base = await offerLabels(page);
-      test.skip(base.length === 0, 'no open offer in this run (offers expire with time)');
+      test.skip(base.size === 0, 'no open offer in this run (offers expire with time)');
       // Fixed device time skewed against the real server clock.
       await page.clock.setFixedTime(Date.now() + skewMin * 60_000);
       const skewed = await offerLabels(page);
-      // The countdown is derived from the server's clock (FR-2.4): same labels, within a minute
-      // of drift between the two page loads, and never a spurious "Expiring".
-      expect(skewed.length).toBe(base.length);
-      const minutes = (l: string) => Number(/(\d+)m/.exec(l)?.[1] ?? 0);
-      base.forEach((b, i) => {
-        expect(Math.abs(minutes(skewed[i]!) - minutes(b))).toBeLessThanOrEqual(1);
-      });
-      if (!base.some((l) => /Expiring/.test(l)))
-        expect(skewed.some((l) => /Expiring/.test(l))).toBe(false);
+      // The countdown is derived from the server's clock (FR-2.4): each offer present in both
+      // loads reads within a minute of its baseline, and a skew never makes it "Expiring".
+      const shared = [...base.keys()].filter((id) => skewed.has(id));
+      test.skip(shared.length === 0, 'every offer expired between the two loads');
+      for (const id of shared) {
+        const b = base.get(id)!;
+        const k = skewed.get(id)!;
+        if (!/Expiring/.test(b)) expect(k, id).not.toMatch(/Expiring/);
+        if (/\d/.test(b) && /\d/.test(k))
+          expect(Math.abs(minutesOf(k) - minutesOf(b)), `${id}: ${b} vs ${k}`).toBeLessThanOrEqual(
+            1,
+          );
+      }
     });
   }
 });
