@@ -353,7 +353,9 @@ describe("T-AUTH-13: session expiry KEEPS the same user's work; a different user
     );
     await waitFor(() => expect(ls.getItem(SESSION_KEY)).toBe('u10'));
     expect(keysFor('u1')).toEqual([]);
-    expect(Object.keys(ls).filter((k) => /^(draft:u1:|ifx:wo:u1:|queue:u1(:|$))/.test(k))).toEqual([]);
+    expect(Object.keys(ls).filter((k) => /^(draft:u1:|ifx:wo:u1:|queue:u1(:|$))/.test(k))).toEqual(
+      [],
+    );
     expect(keysFor('u10')).toHaveLength(3);
   });
 
