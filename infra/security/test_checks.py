@@ -97,6 +97,11 @@ class ZapGate(unittest.TestCase):
 
     def test_no_alerts_passes_and_missing_report_does_not(self) -> None:
         self.assertEqual(run(sys.executable, "-I", str(ALERTS), self.report()).returncode, 0)
+        empty = tempfile.NamedTemporaryFile("w", suffix=".json", delete=False)
+        empty.write('{"site": []}')
+        empty.close()
+        self.addCleanup(os.unlink, empty.name)
+        self.assertEqual(run(sys.executable, "-I", str(ALERTS), empty.name).returncode, 2)
         self.assertEqual(run(sys.executable, "-I", str(ALERTS), "/nonexistent.json").returncode, 2)
 
 

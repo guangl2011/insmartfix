@@ -42,8 +42,8 @@ fi
 unset TOKEN
 
 expect "web login page" 200 "$(code "$WEB/login")"
-expect "web bff login ok" 200 "$(code -H "$JSON_H" -H "Origin: $WEB" --data "$(json marco@test.insmart.ai "$SEED_PASSWORD")" "$WEB/api/auth/login")"
-expect "web bff login wrong password" 401 "$(code -H "$JSON_H" -H "Origin: $WEB" --data "$(json marco@test.insmart.ai wrong-password-3)" "$WEB/api/auth/login")"
+expect "web bff login ok" 200 "$(code -H "$JSON_H" -H "Origin: $WEB" --data "$(json owner@test.insmart.ai "$SEED_PASSWORD")" "$WEB/api/auth/login")"
+expect "web bff login wrong password" 401 "$(code -H "$JSON_H" -H "Origin: $WEB" --data "$(json owner@test.insmart.ai wrong-password-3)" "$WEB/api/auth/login")"
 expect "web bff without a session" 401 "$(code -H "Origin: $WEB" "$WEB/api/v1/me/schedule")"
 
 [ "$bad" -eq 0 ] || { echo "exercise: $bad unexpected status(es)"; exit 1; }

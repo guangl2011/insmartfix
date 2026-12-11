@@ -80,7 +80,7 @@ jobs:
           echo "Step outcomes: $OUTCOMES" | tee -a "$GITHUB_STEP_SUMMARY"
           rc=0
           for o in $OUTCOMES; do
-            case "$o" in pii=success | headers=success) ;; pii=* | headers=*) echo "::error::${o%%=*} failed"; rc=1 ;; esac
+            case "$o" in *=success) ;; *=skipped) ;; *) echo "::error::${o%%=*} did not succeed (${o#*=})"; rc=1 ;; esac
           done
           [ -f report_json.json ] && [ -f zap-wrk/zap-api.json ] || { echo "::error::a ZAP report is missing; an absent scan is not a pass"; exit 1; }
           python3 -I infra/zap/check_alerts.py report_json.json zap-wrk/zap-api.json | tee -a "$GITHUB_STEP_SUMMARY"
@@ -107,8 +107,8 @@ jobs:
     timeout-minutes: 40
     environment: staging
     env:
-      API_URL: ${{ vars.API_URL }}
-      WEB_URL: ${{ vars.WEB_URL }}
+      API_URL: ${{ vars.API_URL || vars.STAGING_API_URL }}
+      WEB_URL: ${{ vars.WEB_URL || vars.STAGING_WEB_URL }}
     steps:
       - id: cfg
         run: |
@@ -136,7 +136,7 @@ jobs:
         continue-on-error: true
         uses: zaproxy/action-baseline@de8ad967d3548d44ef623df22cf95c3b0baf8b25 # v0.15.0
         with:
-          target: ${{ vars.WEB_URL }}
+          target: ${{ vars.WEB_URL || vars.STAGING_WEB_URL }}
           fail_action: false
           allow_issue_writing: false
           artifact_name: zap-baseline-staging-web
@@ -151,10 +151,12 @@ jobs:
       - name: Gate (0 High alerts per TEST_PLAN §8.4, headers, scans ran)
         if: steps.cfg.outputs.configured == 'true'
         env:
-          HEADERS: ${{ steps.headers.outcome }}
+          OUTCOMES: headers=${{ steps.headers.outcome }} zap_web=${{ steps.zap_web.outcome }} zap_api=${{ steps.zap_api.outcome }}
         run: |
           rc=0
-          [ "$HEADERS" = success ] || { echo "::error::header check failed"; rc=1; }
+          for o in $OUTCOMES; do
+            case "$o" in *=success) ;; *) echo "::error::${o%%=*} did not succeed (${o#*=})"; rc=1 ;; esac
+          done
           [ -f report_json.json ] && [ -f zap-wrk/zap-api.json ] || { echo "::error::a ZAP report is missing; an absent scan is not a pass"; exit 1; }
           python3 -I infra/zap/check_alerts.py report_json.json zap-wrk/zap-api.json | tee -a "$GITHUB_STEP_SUMMARY"
           [ "${PIPESTATUS[0]}" -eq 0 ] || rc=1

@@ -38,6 +38,9 @@ def main(argv: list[str]) -> int:
         except (OSError, ValueError) as exc:
             print(f"{path}: cannot read ZAP report ({type(exc).__name__})", file=sys.stderr)
             return 2
+        if not report.get("site"):
+            print(f"{path}: report has no scanned site, nothing was scanned", file=sys.stderr)
+            return 2
         counts, high = summarize(report)
         summary = ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) or "no alerts"
         print(f"{path}: {summary}")
