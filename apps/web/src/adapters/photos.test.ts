@@ -71,10 +71,10 @@ describe('the IndexedDB photo store (FR-7.7)', () => {
   });
 
   it('rejects when IndexedDB is not available, and tries again next time', async () => {
-    let f: IDBFactory | undefined;
-    const s = createIdbPhotoStore(() => f);
+    const holder: { f?: IDBFactory } = {};
+    const s = createIdbPhotoStore(() => holder.f);
     await expect(s.get('u', 'w', 'l')).rejects.toThrow(/not available/);
-    f = fakeIdb();
+    holder.f = fakeIdb();
     await expect(s.get('u', 'w', 'l')).resolves.toBeNull();
   });
 });
