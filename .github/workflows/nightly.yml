@@ -56,6 +56,20 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @insmartfix/web...
+      # Browsers and system deps first: seeded offers carry short SLA deadlines (minutes), so the
+      # stack is seeded right before the first phase (a slow apt mirror once put 20 min in between).
+      - id: pw
+        run: echo "version=$(pnpm --filter @insmartfix/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
+      # Edge is a system package, not under the cache path: always install it.
+      - if: steps.pw-cache.outputs.cache-hit != 'true' || matrix.browser == 'msedge'
+        run: pnpm --filter @insmartfix/web exec playwright install --with-deps ${{ matrix.browser }}
+      - if: steps.pw-cache.outputs.cache-hit == 'true' && matrix.browser != 'msedge'
+        run: pnpm --filter @insmartfix/web exec playwright install-deps ${{ matrix.browser }}
       - name: Start the stack (the BFF's public origin is the https front)
         run: |
           SEED_PASSWORD="$(openssl rand -hex 24)"
@@ -71,18 +85,6 @@ jobs:
             sleep 1
           done
           curl -ksf https://localhost:3443/api/healthz
-      - id: pw
-        run: echo "version=$(pnpm --filter @insmartfix/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: pw-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-${{ matrix.browser }}
-      # Edge is a system package, not under the cache path: always install it.
-      - if: steps.pw-cache.outputs.cache-hit != 'true' || matrix.browser == 'msedge'
-        run: pnpm --filter @insmartfix/web exec playwright install --with-deps ${{ matrix.browser }}
-      - if: steps.pw-cache.outputs.cache-hit == 'true' && matrix.browser != 'msedge'
-        run: pnpm --filter @insmartfix/web exec playwright install-deps ${{ matrix.browser }}
       # Four phases, each on a freshly reset and seeded stack, because a stack has only a few live
       # offers and the specs use them up (see playwright.stack.config.ts). The smoke goes first so
       # it sees an untouched seed. Every phase runs even if an earlier one failed, and each

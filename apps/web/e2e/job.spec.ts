@@ -87,10 +87,12 @@ test.describe('Work-order detail', () => {
       'WebKit needs an https base URL to keep the __Host- session cookie (use e2e:stack)',
     );
     await page.goto('/inbox');
+    // Offers are listed soonest deadline first, and the seed's soonest one expires 45 s after the
+    // seed. The last one (12 min) cannot lapse while this test runs.
     const link = page
       .getByRole('region', { name: /Offers/ })
       .getByRole('link')
-      .first();
+      .last();
     const href = (await link.getAttribute('href'))!;
     await link.click();
     await expect(page).toHaveURL(new RegExp(`${href}$`));
