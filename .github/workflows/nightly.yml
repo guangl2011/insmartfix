@@ -142,12 +142,26 @@ jobs:
           script: |
             adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
             maestro test apps/mobile/e2e --format junit --output maestro-android.xml
+      - name: Cold start, release build (NFR-1 < 2.5 s, proposed T-PERF-3)
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          script: |
+            adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
+            node apps/mobile/perf/coldstart.mjs --runs 5 --budget 2500 --out coldstart-android.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: maestro-android
           path: |
             maestro-android.xml
+            coldstart-android.json
             ~/.maestro/tests
           if-no-files-found: ignore
 
