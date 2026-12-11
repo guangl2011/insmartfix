@@ -44,3 +44,7 @@ htmlcov/
 .DS_Store
 *.log
 apps/web/next-env.d.ts
+
+# Lighthouse CI (M6-T5): reports and the generated authenticated config (holds a session cookie)
+.lighthouseci/
+apps/web/lighthouserc.auth.json
