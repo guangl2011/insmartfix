@@ -1,9 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { countCompletionPosts, fillValid, openForm, serverError, signIn } from './support';
+import { fillValid, openForm, scriptCompletion, signIn } from './support';
 
 // M6-T1 (web half), nightly only (@resilience). NFR-5, FR-7.2, FR-7.3, FR-7.7.
 // The one invariant: a completion the contractor entered is never lost, and is sent exactly once.
-const COMPLETE = '**/api/v1/workorders/*/complete';
 
 const PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -39,28 +38,17 @@ test.describe('Completion resilience @resilience', () => {
   }) => {
     const form = await openForm(page);
     test.skip(!form.ok, form.reason);
-    const posts = countCompletionPosts(page);
-    let first = true;
-    await page.route(COMPLETE, async (route) => {
-      if (first) {
-        first = false;
-        await route.abort('timedout');
-      } else await route.continue();
-    });
+    const sent = await scriptCompletion(page, ['timeout', 'ok']);
     await fillValid(page);
     await page.getByTestId('action-primary').click();
-    // A timeout is not data loss: the report is saved, whether shown as queued or failed.
-    await expect(
-      page.getByTestId('completion-queued').or(page.getByTestId('completion-failed')),
-    ).toBeVisible();
+    // A timeout is not data loss: the report is saved and Retry is offered.
+    const failed = page.getByTestId('completion-failed');
+    await expect(failed).toBeVisible();
     await expect(page.getByTestId('labor-hours')).toHaveValue('1.5');
-    const retry = page
-      .getByTestId('completion-failed')
-      .getByRole('button', { name: 'Retry' })
-      .or(page.getByTestId('completion-queued-retry'));
-    if (await retry.count()) await retry.first().click();
-    await expect(page.getByTestId('completion-success')).toBeVisible({ timeout: 30_000 });
-    expect(new Set(posts.keys).size).toBe(1); // every attempt carried the one Idempotency-Key
+    await failed.getByRole('button', { name: 'Retry' }).click();
+    await expect(page.getByTestId('completion-success')).toBeVisible();
+    expect(sent.calls).toBe(2);
+    expect(sent.keys[1]).toBe(sent.keys[0]);
   });
 
   test('T-COMP-4: repeated 500s never lose the entry; the report is sent once the API recovers', async ({
@@ -68,23 +56,19 @@ test.describe('Completion resilience @resilience', () => {
   }) => {
     const form = await openForm(page);
     test.skip(!form.ok, form.reason);
-    let failures = 0;
-    await page.route(COMPLETE, async (route) => {
-      if (failures < 2) {
-        failures += 1;
-        await route.fulfill(serverError);
-      } else await route.continue();
-    });
+    const sent = await scriptCompletion(page, ['500', '500', 'ok']);
     await fillValid(page);
     await page.getByTestId('action-primary').click();
     const failed = page.getByTestId('completion-failed');
     await expect(failed).toContainText("Couldn't submit — your entry is saved.");
     await failed.getByRole('button', { name: 'Retry' }).click();
+    await expect.poll(() => sent.calls).toBe(2);
     await expect(failed).toBeVisible(); // second 500: still saved
     await expect(page.getByTestId('labor-hours')).toHaveValue('1.5');
     await failed.getByRole('button', { name: 'Retry' }).click();
     await expect(page.getByTestId('completion-success')).toBeVisible();
-    expect(failures).toBe(2);
+    expect(sent.calls).toBe(3);
+    expect(new Set(sent.keys).size).toBe(1);
   });
 
   test('T-COMP-5: offline submit, connection flaps, then one send and one success', async ({
@@ -93,42 +77,39 @@ test.describe('Completion resilience @resilience', () => {
   }) => {
     const form = await openForm(page);
     test.skip(!form.ok, form.reason);
-    const posts = countCompletionPosts(page);
+    const sent = await scriptCompletion(page, ['ok']);
     await fillValid(page);
     await context.setOffline(true);
     await page.getByTestId('action-primary').click();
-    await expect(page.getByTestId('completion-queued')).toBeVisible();
+    await expect(page.getByTestId('completion-queued')).toContainText(/Saved/);
+    expect(sent.calls).toBe(0);
     // Flap: on, off, on. The queue must not double-send or drop the item.
     await context.setOffline(false);
     await context.setOffline(true);
     await context.setOffline(false);
     await expect(page.getByTestId('completion-success')).toBeVisible({ timeout: 30_000 });
-    expect(new Set(posts.keys.filter(Boolean)).size).toBe(1);
-    // A second success of the same report would be a duplicate calibration (FR-7.3, T-COMP-5).
-    await page.waitForTimeout(2_000);
-    await expect(page.getByTestId('completion-conflict')).toHaveCount(0);
+    await page.waitForTimeout(2_000); // a double flush would show up as a second POST
+    expect(sent.calls).toBe(1);
   });
 
-  test('T-COMP-5: a report queued offline survives a reload once the connection is back', async ({
+  test('T-COMP-5: a report queued offline survives a reload and is sent once', async ({
     page,
     context,
   }) => {
     const form = await openForm(page);
     test.skip(!form.ok, form.reason);
-    const posts = countCompletionPosts(page);
+    const sent = await scriptCompletion(page, ['ok']);
     await fillValid(page);
     await context.setOffline(true);
     await page.getByTestId('action-primary').click();
-    await expect(page.getByTestId('completion-queued')).toBeVisible();
+    await expect(page.getByTestId('completion-queued')).toContainText(/Saved/);
     const url = page.url();
     await context.setOffline(false);
     // Reload before (or while) the flush: the queue lives in storage, not in the page.
     await page.goto(url);
-    await expect.poll(() => posts.n, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
+    await expect.poll(() => sent.calls, { timeout: 30_000 }).toBeGreaterThanOrEqual(1);
     await page.waitForTimeout(2_000); // a double flush would show up as a second POST
-    // One report, one key, however many times the page reloaded around the flush.
-    expect(new Set(posts.keys.filter(Boolean)).size).toBe(1);
-    expect(posts.n).toBe(1);
+    expect(sent.calls).toBe(1);
   });
 
   test('T-PHOTO-2: a photo added offline is queued and uploaded before the completion is sent', async ({
@@ -139,6 +120,7 @@ test.describe('Completion resilience @resilience', () => {
     const form = await openForm(page);
     test.skip(!form.ok, form.reason);
     const order: string[] = [];
+    await scriptCompletion(page, ['ok']);
     page.on('request', (r) => {
       if (r.method() !== 'POST') return;
       if (/\/photos$/.test(r.url())) order.push('photo');

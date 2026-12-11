@@ -38,18 +38,6 @@ export async function fillValid(page: Page, note = `resilience ${Date.now()}`): 
   return note;
 }
 
-/** Counts completion POSTs that reached the network (not those a route handler answered). */
-export function countCompletionPosts(page: Page): { readonly n: number; keys: string[] } {
-  const seen = { n: 0, keys: [] as string[] };
-  page.on('request', (r) => {
-    if (r.method() === 'POST' && /\/workorders\/[^/]+\/complete$/.test(r.url())) {
-      seen.n += 1;
-      seen.keys.push(r.headers()['idempotency-key'] ?? '');
-    }
-  });
-  return seen;
-}
-
 export const serverError = {
   status: 500,
   contentType: 'application/json',
@@ -62,4 +50,29 @@ export const serverError = {
 /** Records a measured value in the report so the nightly evidence shows the number, not just pass. */
 export function record(info: TestInfo, name: string, value: string | number): void {
   info.annotations.push({ type: name, description: String(value) });
+}
+
+export type Fault = 'timeout' | '500' | 'ok';
+
+/**
+ * Answers the completion POST from a script of faults (the last entry repeats), recording every
+ * attempt and its Idempotency-Key. The terminal answer is a stubbed success, so the suite proves
+ * the client's queue behaviour without consuming the job; the real server's once-only recording
+ * is covered by the plain T-COMP-5 run in e2e/completion.spec.ts.
+ */
+export async function scriptCompletion(page: Page, script: Fault[]) {
+  const seen = { calls: 0, keys: [] as string[] };
+  await page.route('**/api/v1/workorders/*/complete', async (route) => {
+    const fault = script[Math.min(seen.calls, script.length - 1)]!;
+    seen.calls += 1;
+    seen.keys.push(route.request().headers()['idempotency-key'] ?? '');
+    if (fault === 'timeout') return route.abort('timedout');
+    if (fault === '500') return route.fulfill(serverError);
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ calibration_label: 'ok', record_updated: true }),
+    });
+  });
+  return seen;
 }
