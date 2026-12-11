@@ -9,6 +9,7 @@ import {
   publicOrigin,
   readLimited,
 } from './proxy';
+import { isSameOriginMutation } from './proxy-policy';
 import type { Upstream } from './upstream';
 
 const ORIGIN = 'http://app.test';
@@ -370,16 +371,42 @@ describe('T-AUTH-17: the public origin behind the standalone image', () => {
     );
   });
 
+  it('an invalid APP_ORIGIN never falls back to the Host header', () => {
+    const got = publicOrigin(standalone({ host: 'localhost:3000' }), {
+      APP_ORIGIN: 'not a url',
+    } as never);
+    expect(got).not.toContain('localhost');
+    expect(
+      isSameOriginMutation(
+        new Headers({ origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' }),
+        got,
+      ),
+    ).toBe(false);
+  });
+
+  it('uppercase Host with a mismatched Origin is still refused', () => {
+    const req = standalone({ host: 'LOCALHOST:3000' });
+    const origin = publicOrigin(req, {} as never);
+    expect(
+      isSameOriginMutation(
+        new Headers({ origin: 'http://evil.test', 'sec-fetch-site': 'same-origin' }),
+        origin,
+      ),
+    ).toBe(false);
+  });
+
+  it('lowercases Host and accepts an IPv6 literal Host', () => {
+    expect(publicOrigin(standalone({ host: 'LOCALHOST:3000' }), {} as never)).toBe(
+      'http://localhost:3000',
+    );
+    expect(publicOrigin(standalone({ host: '[::1]:3000' }), {} as never)).toBe('http://[::1]:3000');
+    expect(
+      publicOrigin(standalone({ host: 'x' }), { APP_ORIGIN: 'HTTPS://App.Example.com' } as never),
+    ).toBe('https://app.example.com');
+  });
+
   describe.each([
     ['Origin: null', { host: 'localhost:3000', origin: 'null', 'sec-fetch-site': 'same-origin' }],
-    [
-      'uppercase Host (fails closed; browsers send it lowercase)',
-      { host: 'LOCALHOST:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' },
-    ],
-    [
-      'IPv6 Host (fails closed)',
-      { host: '[::1]:3000', origin: 'http://[::1]:3000', 'sec-fetch-site': 'same-origin' },
-    ],
     [
       'Sec-Fetch-Site: none with a matching Origin',
       { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'none' },

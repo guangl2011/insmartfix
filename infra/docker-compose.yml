@@ -113,6 +113,9 @@ services:
       # Public origin for the BFF's Origin check, and how many proxies sit in front of the web
       # server (see infra/.env.example). Both are empty/0 on the local stack.
       APP_ORIGIN: ${APP_ORIGIN:-}
+      # LOCAL STACK ONLY (this file is not a deployment): with APP_ORIGIN empty the BFF derives the origin from the request Host.
+      # A deployment sets APP_ORIGIN (https), which wins; the server refuses to start without it.
+      INSMARTFIX_ALLOW_HOST_ORIGIN: '1'
       TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}
     ports:
       - '127.0.0.1:${WEB_HOST_PORT}:3000'

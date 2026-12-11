@@ -30,17 +30,28 @@ import { getUpstream, type Upstream } from './upstream';
  * would be refused. A cross-site page cannot change the `Host` its victim's browser sends, so the
  * check still compares the attacker's `Origin` against the real target.
  */
+/** Matches no `Origin` header value (browsers send `scheme://host` or the string `null`). */
+const INVALID_ORIGIN = 'invalid-app-origin';
+const HOST_PATTERN = /^(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::\d{1,5})?$/;
+
 export function publicOrigin(
   request: Request,
   env: Partial<NodeJS.ProcessEnv> = process.env,
 ): string {
-  const configured = env.APP_ORIGIN?.trim().replace(/\/+$/, '');
-  if (configured) return configured;
+  const configured = env.APP_ORIGIN?.trim();
+  if (configured) {
+    try {
+      return new URL(configured).origin; // lowercased, no trailing slash
+    } catch {
+      // Startup validation rejects this, so it should be unreachable. Never fall back to the
+      // Host header when an operator did configure an origin: return one no Origin can equal.
+      return INVALID_ORIGIN;
+    }
+  }
   const url = new URL(request.url);
   const host = request.headers.get('host');
-  return host && /^[A-Za-z0-9.-]+(?::\d{1,5})?$/.test(host)
-    ? `${url.protocol}//${host}`
-    : url.origin;
+  // Browsers send Host lowercase, but a proxy may not; IPv6 literals keep their brackets.
+  return host && HOST_PATTERN.test(host) ? `${url.protocol}//${host.toLowerCase()}` : url.origin;
 }
 
 export const MAX_BODY_BYTES = 11 * 1024 * 1024; // 10 MB photo + multipart overhead
