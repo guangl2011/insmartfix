@@ -23,7 +23,7 @@ packages/
   tokens/       COLOR_LANGUAGE v1.3 → tokens.css (web) + RN theme object (mobile), light + dark
   ui-web/       web component kit — M4
 infra/          docker-compose.yml (postgres, minio, api, web, toxiproxy), .env.example, k6/
-.github/        ci.yml (per PR) · nightly.yml (full E2E, Android, iOS, k6, ZAP) · deploy.yml · dependabot
+.github/        ci.yml (per PR) · nightly.yml (full E2E, Android, iOS; calls perf.yml and security.yml) · deploy-staging.yml · deploy.yml · dependabot
 Makefile        make help
 ```
 
