@@ -31,8 +31,9 @@ for h in strict-transport-security content-security-policy; do
 done
 echo "smoke: web security headers present"
 
-if [ -n "${SEED_PASSWORD:-}" ]; then
-  # Optional authenticated check with the seeded contractor (TEST_PLAN §5); body is not logged.
+if [ "${SMOKE_LOGIN:-}" = 1 ] && [ -n "${SEED_PASSWORD:-}" ]; then
+  # Optional authenticated check with the seeded contractor (TEST_PLAN §5, needs the seed to have
+  # run, so the caller sets SMOKE_LOGIN=1 only then); the body is not logged.
   code=$(printf '{"email":"marco@test.insmart.ai","password":%s}' "$(jq -Rn --arg p "$SEED_PASSWORD" '$p')" |
     curl -sS --max-time 15 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
       --data @- "$API_URL/v1/auth/login")

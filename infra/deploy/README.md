@@ -8,7 +8,7 @@ verified offline only (`infra/deploy/selftest.sh`, actionlint, shellcheck). The 
 
 ## What happens on a deploy
 
-`main` is green in CI (or an RC tag `v*-rc.N` is pushed, or someone runs the workflow by hand):
+`main` is green in CI (or an RC tag `v*-rc.N` is pushed on a commit whose CI run passed, or someone runs the workflow by hand):
 
 1. `gate` checks the `staging` environment holds every secret and variable listed below. If any
    is missing it prints their names (never values) and every later job is skipped: the run is
@@ -21,7 +21,7 @@ verified offline only (`infra/deploy/selftest.sh`, actionlint, shellcheck). The 
 4. `seed` runs `make seed ENV=staging` (TEST_PLAN section 5 fixtures; idempotent; refuses
    `ENV=production`). Set variable `STAGING_SEED=false` to skip it.
 5. `deploy` records the live tag, points api and web at the new tag (`deploy.sh`), runs the smoke
-   (`smoke.sh`: `/v1/readyz`, web `/api/healthz`, HSTS + CSP on the web, optional seeded login),
+   (`smoke.sh`: `/v1/readyz`, web `/api/healthz`, HSTS + CSP on the web, and the seeded login when `SMOKE_LOGIN=1`, i.e. unless `STAGING_SEED=false`),
    and records the result as a GitHub deployment (task `image-tag`).
 6. If the smoke fails, the job redeploys the previous successful tag automatically
    (LAUNCH_PLAN §4) and the run is marked failed.

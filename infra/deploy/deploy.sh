@@ -38,7 +38,7 @@ case "$DEPLOY_PROVIDER" in
       flyctl secrets import --app "$FLY_API_APP" --stage
     printf '%s=%s\n' \
       DATA_SOURCE live \
-      API_BASE_URL "${API_INTERNAL_URL:-https://$FLY_API_APP.internal}" \
+      API_BASE_URL "${API_INTERNAL_URL:-http://$FLY_API_APP.internal:8000}" \
       APP_ORIGIN "$APP_ORIGIN" \
       TRUSTED_PROXY_HOPS "${TRUSTED_PROXY_HOPS:-1}" |
       flyctl secrets import --app "$FLY_WEB_APP" --stage

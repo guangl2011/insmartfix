@@ -13,7 +13,6 @@ name: Deploy
 on:
   push:
     tags: ['v*', '!v*-rc.*']
-  workflow_dispatch:
 
 permissions:
   contents: read

@@ -64,6 +64,50 @@ else
   fails=$((fails + 1))
 fi
 rm -f "$LOG.port"
+
+# record.sh: tag history with a fake `gh` that serves fixtures (newest first). History: A, B (bad),
+# C (failed smoke), then a manual rollback to A recorded from B, then D. The live tag is D; the
+# previous good tag must be A (not B, which a rollback was made from, and not C, which failed).
+FAKE=$(mktemp -d)
+trap 'rm -rf "$FAKE"; rm -f "$LOG"; [ -n "${SRV:-}" ] && kill "$SRV" 2>/dev/null' EXIT
+A=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa B=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+C=cccccccccccccccccccccccccccccccccccccccc D=dddddddddddddddddddddddddddddddddddddddd
+cat >"$FAKE/deployments.json" <<JSON
+[{"id":5,"sha":"$D","description":"image $D"},
+ {"id":4,"sha":"$A","description":"image $A, rollback-from $B"},
+ {"id":3,"sha":"$C","description":"image $C"},
+ {"id":2,"sha":"$B","description":"image $B"},
+ {"id":1,"sha":"$A","description":"image $A"}]
+JSON
+for id in 1 2 4 5; do echo '[{"state":"success"}]' >"$FAKE/statuses_$id.json"; done
+echo '[{"state":"failure"}]' >"$FAKE/statuses_3.json"
+mkdir "$FAKE/bin"
+cat >"$FAKE/bin/gh" <<'GH'
+#!/usr/bin/env bash
+# Minimal fake of `gh api <path> --jq <filter>`: serves $FAKE_GH_DIR fixtures, applies the filter.
+path=$2 filter=.
+shift 2
+while [ $# -gt 0 ]; do
+  [ "$1" = --jq ] && filter=$2
+  shift
+done
+if [[ $path == */statuses* ]]; then
+  id=${path#*/deployments/}
+  id=${id%%/*}
+  jq -r "$filter" "$FAKE_GH_DIR/statuses_$id.json"
+else
+  jq -r "$filter" "$FAKE_GH_DIR/deployments.json"
+fi
+GH
+chmod +x "$FAKE/bin/gh"
+rec() { env PATH="$FAKE/bin:$PATH" FAKE_GH_DIR="$FAKE" GH_TOKEN=x GITHUB_REPOSITORY=o/r "$HERE/record.sh" "$@"; }
+if [ "$(rec previous staging 0)" = "$D" ] && [ "$(rec previous staging 1)" = "$A" ] \
+  && ! rec previous staging 2 >/dev/null 2>&1; then
+  echo "ok   record.sh: live is the newest success, previous skips failed and rolled-back-from tags"
+else
+  echo "FAIL record.sh previous: $(rec previous staging 0 2>&1) / $(rec previous staging 1 2>&1)"
+  fails=$((fails + 1))
+fi
 if [ "$fails" -eq 0 ]; then
   echo "selftest passed"
 else

@@ -54,6 +54,9 @@ jobs:
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     environment: staging
+    permissions:
+      contents: read
+      actions: read
     outputs:
       enabled: ${{ steps.check.outputs.enabled }}
       sha: ${{ steps.check.outputs.sha }}
@@ -81,8 +84,15 @@ jobs:
           S_DEPLOY_HOOK_WEB_URL: ${{ secrets.DEPLOY_HOOK_WEB_URL }}
           ACTION: ${{ inputs.action || 'deploy' }}
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
         run: |
           missing=()
+          # An RC tag must sit on a commit whose CI run passed (workflow_run already guarantees it).
+          if [ "$EVENT" = push ]; then
+            green=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count' || echo 0)
+            [ "$green" -gt 0 ] || missing+=("a successful CI run for the tagged commit")
+          fi
           for n in S_DEPLOY_TOKEN S_DATABASE_URL S_MIGRATIONS_DATABASE_URL S_JWT_SECRET \
                    S_S3_ENDPOINT_URL S_S3_BUCKET S_S3_ACCESS_KEY_ID S_S3_SECRET_ACCESS_KEY \
                    S_SEED_PASSWORD V_DEPLOY_PROVIDER V_API_URL V_WEB_URL V_APP_ORIGIN; do
@@ -199,6 +209,7 @@ jobs:
     environment: staging
     permissions:
       contents: read
+      packages: read
       deployments: write
     env:
       TAG: ${{ needs.gate.outputs.sha }}
@@ -222,6 +233,8 @@ jobs:
       API_URL: ${{ vars.API_URL }}
       WEB_URL: ${{ vars.WEB_URL }}
       SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+      # The seeded-login smoke needs the fixtures; with STAGING_SEED=false they may not exist.
+      SMOKE_LOGIN: ${{ vars.STAGING_SEED != 'false' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -231,6 +244,12 @@ jobs:
         run: |
           curl -fsSL https://fly.io/install.sh | sh
           echo "$HOME/.fly/bin" >> "$GITHUB_PATH"
+      # rollback.sh checks the previous images in the registry, which may be private.
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
       - name: Record the tag that is live now (rollback target)
         id: prev
         run: |
@@ -239,7 +258,9 @@ jobs:
           echo "Previous live tag: ${prev:-none (first deploy)}" >> "$GITHUB_STEP_SUMMARY"
       - name: Record deployment start
         id: rec
-        run: echo "id=$(infra/deploy/record.sh start staging "$TAG")" >> "$GITHUB_OUTPUT"
+        run: |
+          id=$(infra/deploy/record.sh start staging "$TAG")
+          echo "id=$id" >> "$GITHUB_OUTPUT"
       - name: Deploy the new image tag
         run: infra/deploy/deploy.sh "$TAG"
       - name: Post-deploy smoke
@@ -289,6 +310,8 @@ jobs:
       API_URL: ${{ vars.API_URL }}
       WEB_URL: ${{ vars.WEB_URL }}
       SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+      # The seeded-login smoke needs the fixtures; with STAGING_SEED=false they may not exist.
+      SMOKE_LOGIN: ${{ vars.STAGING_SEED != 'false' && '1' || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install flyctl
@@ -306,8 +329,10 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.image_tag }}
         run: |
+          live=$(infra/deploy/record.sh previous staging 0 || true)
           tag=${INPUT_TAG:-$(infra/deploy/record.sh previous staging 1)}
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "live=$live" >> "$GITHUB_OUTPUT"
       - name: Redeploy the target tag and smoke
         env:
           TARGET_TAG: ${{ steps.target.outputs.tag }}
@@ -315,7 +340,8 @@ jobs:
       - name: Record the rollback as the live deployment
         env:
           TARGET_TAG: ${{ steps.target.outputs.tag }}
+          ROLLED_BACK_FROM: ${{ steps.target.outputs.live }}
         run: |
-          id=$(infra/deploy/record.sh start staging "$TARGET_TAG")
+          id=$(infra/deploy/record.sh start staging "$TARGET_TAG" "$ROLLED_BACK_FROM")
           infra/deploy/record.sh finish staging "$id" success
           echo "Rolled back to $TARGET_TAG" >> "$GITHUB_STEP_SUMMARY"
