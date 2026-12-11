@@ -16,6 +16,16 @@ describe('cold start budget (T-PERF-3)', () => {
     expect(parseTotalTime('Status: error')).toBeNull();
   });
 
+  it('rejects launches that are not a successful COLD start', () => {
+    expect(parseTotalTime(AM_OUTPUT.replace('COLD', 'WARM'))).toBeNull();
+    expect(parseTotalTime(AM_OUTPUT.replace('Status: ok', 'Status: timeout'))).toBeNull();
+  });
+
+  it('treats the budget as strict: a median of exactly 2500 ms fails', () => {
+    expect(summarize([2500, 2500, 2500], 2500).withinBudget).toBe(false);
+    expect(summarize([2499, 2499, 2499], 2500).withinBudget).toBe(true);
+  });
+
   it('passes when the median is within the 2.5 s budget', () => {
     expect(summarize([2100, 2300, 2450, 2200, 2250], 2500)).toMatchObject({
       medianMs: 2250,

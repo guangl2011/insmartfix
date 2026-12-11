@@ -142,7 +142,7 @@ jobs:
           script: |
             adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
             maestro test apps/mobile/e2e --format junit --output maestro-android.xml
-      - name: Cold start, release build (NFR-1 < 2.5 s, proposed T-PERF-3)
+      - name: Cold start, release build (NFR-1 < 2.5 s, T-PERF-3)
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 34
