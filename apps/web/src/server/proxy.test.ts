@@ -370,16 +370,18 @@ describe('T-AUTH-17: the public origin behind the standalone image', () => {
     );
   });
 
+  it('lowercases Host and accepts an IPv6 literal Host', () => {
+    expect(publicOrigin(standalone({ host: 'LOCALHOST:3000' }), {} as never)).toBe(
+      'http://localhost:3000',
+    );
+    expect(publicOrigin(standalone({ host: '[::1]:3000' }), {} as never)).toBe('http://[::1]:3000');
+    expect(
+      publicOrigin(standalone({ host: 'x' }), { APP_ORIGIN: 'HTTPS://App.Example.com' } as never),
+    ).toBe('https://app.example.com');
+  });
+
   describe.each([
     ['Origin: null', { host: 'localhost:3000', origin: 'null', 'sec-fetch-site': 'same-origin' }],
-    [
-      'uppercase Host (fails closed; browsers send it lowercase)',
-      { host: 'LOCALHOST:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' },
-    ],
-    [
-      'IPv6 Host (fails closed)',
-      { host: '[::1]:3000', origin: 'http://[::1]:3000', 'sec-fetch-site': 'same-origin' },
-    ],
     [
       'Sec-Fetch-Site: none with a matching Origin',
       { host: 'localhost:3000', origin: 'http://localhost:3000', 'sec-fetch-site': 'none' },

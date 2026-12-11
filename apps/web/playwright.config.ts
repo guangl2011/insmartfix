@@ -49,6 +49,8 @@ export default defineConfig({
           DATA_SOURCE: process.env.DATA_SOURCE ?? 'mock',
           // `next start` is NODE_ENV=production; this opts the local mock run in explicitly.
           INSMARTFIX_ALLOW_MOCK_IN_PRODUCTION: '1',
+          // No public origin on a local run: the BFF derives it from the request Host.
+          INSMARTFIX_ALLOW_HOST_ORIGIN: '1',
         },
       },
 });
