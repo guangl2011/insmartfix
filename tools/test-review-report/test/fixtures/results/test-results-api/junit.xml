@@ -1,0 +1,6 @@
+<testsuites><testsuite name="pytest">
+<testcase classname="tests.test_auth" name="test_T_AUTH_1_login"/>
+<testcase classname="tests.test_auth" name="test_T_AUTH_6_gate_matrix"><failure message="403 != 404"/></testcase>
+<testcase classname="tests.test_auth" name="test_T_AUTH_15_no_oracles"><skipped/></testcase>
+<testcase classname="tests.test_auth" name="test_T_AUTH_1_login_again"/>
+</testsuite></testsuites>
