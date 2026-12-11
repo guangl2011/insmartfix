@@ -56,18 +56,41 @@ jobs:
         run: pnpm --filter @insmartfix/web exec vitest run perf
       - name: Lighthouse /login (signed out)
         working-directory: apps/web
-        run: pnpm exec lhci autorun --config=lighthouserc.json
+        run: |
+          pnpm exec lhci autorun --config=lighthouserc.json
+      - name: Keep the /login reports (the next collect clears .lighthouseci)
+        if: always()
+        working-directory: apps/web
+        run: '[ ! -d .lighthouseci ] || mv .lighthouseci .lighthouseci-login'
       - name: Seed the session and Lighthouse /inbox, /jobs/[id]
         working-directory: apps/web
         run: |
           node perf/session.mjs
-          pnpm exec lhci autorun --config=lighthouserc.auth.json --upload.outputDir=.lighthouseci-auth
-      - name: Scrub the session cookie from the reports
+          pnpm exec lhci autorun --config=lighthouserc.auth.json
+      - name: Verify the authenticated pages were audited, not the login redirect
+        working-directory: apps/web
+        run: |
+          node -e '
+            const fs = require("fs");
+            const files = fs.readdirSync(".lighthouseci").filter((x) => /^lhr-.*\.json$/.test(x));
+            if (files.length === 0) { console.error("no authenticated reports found"); process.exit(1); }
+            let bad = 0;
+            for (const f of files) {
+              const r = JSON.parse(fs.readFileSync(`.lighthouseci/${f}`, "utf8"));
+              const want = new URL(r.requestedUrl).pathname;
+              const got = new URL(r.finalDisplayedUrl).pathname;
+              if (want !== got) { console.error(`audited ${got} instead of ${want}: session rejected`); bad += 1; }
+            }
+            process.exit(bad ? 1 : 0);
+          '
+      - name: Scrub the session cookie from every report
         if: always()
         working-directory: apps/web
         run: |
           rm -f lighthouserc.auth.json
-          for f in .lighthouseci-auth/*; do [ -f "$f" ] && sed -i -E 's/__Host-ifx_session=[^"\\<& ]+/__Host-ifx_session=REDACTED/g' "$f"; done || true
+          find . -path ./node_modules -prune -o -type f -path './.lighthouseci*' -print0 \
+            | xargs -0 -r sed -i -E 's/__Host-ifx_session=[^"\\<& ]+/__Host-ifx_session=REDACTED/g'
+          if grep -rqE '__Host-ifx_session=[A-Za-z0-9_-]{20,}' .lighthouseci* 2>/dev/null; then echo 'cookie still present in reports'; exit 1; fi
       - name: Summary
         if: always()
         working-directory: apps/web
@@ -79,7 +102,7 @@ jobs:
             node -e '
               const fs = require("fs");
               const rows = {};
-              for (const d of [".lighthouseci", ".lighthouseci-auth"]) {
+              for (const d of [".lighthouseci-login", ".lighthouseci"]) {
                 if (!fs.existsSync(d)) continue;
                 for (const f of fs.readdirSync(d).filter((x) => /^lhr-.*\.json$/.test(x))) {
                   const r = JSON.parse(fs.readFileSync(`${d}/${f}`, "utf8"));
@@ -100,7 +123,7 @@ jobs:
           name: lighthouse-reports
           path: |
             apps/web/.lighthouseci
-            apps/web/.lighthouseci-auth
+            apps/web/.lighthouseci-login
           if-no-files-found: ignore
       - name: Stop the stack
         if: always()
