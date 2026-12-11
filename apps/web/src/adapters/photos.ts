@@ -1,0 +1,171 @@
+/**
+ * Completion photos on the web (FR-7.7, T-PHOTO-1): resize on the device to at most 2048 px, keep
+ * the JPEG in IndexedDB (`idb-keyval`) until the offline queue has uploaded it, and delete it on
+ * confirmation, removal or sign-out. Canvas re-encoding also drops embedded metadata (the server
+ * strips again).
+ */
+import { createStore, del, get, keys as idbKeys, set, type UseStore } from 'idb-keyval';
+
+export const MAX_PHOTO_EDGE = 2048;
+export const PHOTO_QUALITY = 0.8;
+/** The server's per-photo limit. */
+export const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
+/** A phone original; anything bigger is not a photo from a camera. */
+const MAX_INPUT_BYTES = 64 * 1024 * 1024;
+
+export type PhotoErrorReason = 'type' | 'empty' | 'decode' | 'too_large';
+
+export class PhotoError extends Error {
+  override readonly name = 'PhotoError';
+  constructor(readonly reason: PhotoErrorReason) {
+    super(`Photo refused: ${reason}`);
+  }
+}
+
+/** The size that fits `width` x `height` within `max` on the long edge, never upscaling. */
+export function fitWithin(width: number, height: number, max = MAX_PHOTO_EDGE) {
+  const long = Math.max(width, height);
+  if (!(long > max)) return { width, height };
+  const scale = max / long;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+export interface Decoded {
+  width: number;
+  height: number;
+  source: unknown;
+  close(): void;
+}
+
+export interface ImageDeps {
+  decode(file: Blob): Promise<Decoded>;
+  encode(source: unknown, width: number, height: number): Promise<Blob>;
+}
+
+/** Real browser: `createImageBitmap` (honours EXIF orientation) + canvas JPEG. */
+export const browserImageDeps: ImageDeps = {
+  async decode(file) {
+    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() };
+  },
+  async encode(source, width, height) {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('No 2D canvas');
+    // JPEG has no alpha: a transparent PNG would turn black without a white ground.
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(source as CanvasImageSource, 0, 0, width, height);
+    return new Promise<Blob>((resolve, reject) =>
+      canvas.toBlob(
+        (b) => (b ? resolve(b) : reject(new Error('Encode failed'))),
+        'image/jpeg',
+        PHOTO_QUALITY,
+      ),
+    );
+  },
+};
+
+/** Validates, decodes and re-encodes one picked file as a JPEG of at most 2048 px. */
+export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDeps): Promise<Blob> {
+  if (!file.type.startsWith('image/')) throw new PhotoError('type');
+  if (file.size === 0) throw new PhotoError('empty');
+  if (file.size > MAX_INPUT_BYTES) throw new PhotoError('too_large');
+  let decoded: Decoded;
+  try {
+    decoded = await deps.decode(file);
+  } catch {
+    throw new PhotoError('decode');
+  }
+  try {
+    const { width, height } = fitWithin(decoded.width, decoded.height);
+    const out = await deps.encode(decoded.source, width, height);
+    if (out.size === 0) throw new PhotoError('decode');
+    if (out.size > MAX_PHOTO_BYTES) throw new PhotoError('too_large');
+    return out;
+  } catch (e) {
+    throw e instanceof PhotoError ? e : new PhotoError('decode');
+  } finally {
+    decoded.close();
+  }
+}
+
+/** The slice of idb-keyval the store uses, so tests run on a map. */
+export interface KeyValue {
+  get(key: string): Promise<Blob | undefined>;
+  set(key: string, value: Blob): Promise<void>;
+  del(key: string): Promise<void>;
+  keys(): Promise<string[]>;
+}
+
+export function idbKeyValue(): KeyValue {
+  let store: UseStore | undefined;
+  const s = () => (store ??= createStore('insmartfix-photos', 'blobs'));
+  return {
+    get: (k) => get<Blob>(k, s()),
+    set: (k, v) => set(k, v, s()),
+    del: (k) => del(k, s()),
+    // No IndexedDB (private mode, old browser, tests): nothing was ever stored.
+    keys: async () => (typeof indexedDB === 'undefined' ? [] : (await idbKeys(s())).map(String)),
+  };
+}
+
+export interface PhotoStore {
+  /** Stores a photo for a user and work order; the returned id is the queue's `localId`. */
+  put(userId: string, woId: string, blob: Blob): Promise<string>;
+  /** Reads one of the user's photos. An id that is not this user's is refused. */
+  read(userId: string, localId: string): Promise<Blob>;
+  remove(userId: string, localId: string): Promise<void>;
+  removeForWorkOrder(userId: string, woId: string): Promise<void>;
+  /** Sign-out (FR-8.1): every photo of the user. */
+  removeAll(userId: string): Promise<void>;
+}
+
+const enc = encodeURIComponent;
+
+export function createPhotoStore(kv: KeyValue = idbKeyValue()): PhotoStore {
+  // `encodeURIComponent` turns ':' into '%3A', so a user id can never contain the separator.
+  const userPrefix = (userId: string) => `photo:${enc(userId)}:`;
+  /** A queued or stored id from another user's session (stale tab, edited storage) is never touched. */
+  const own = (userId: string, localId: string) => {
+    if (!localId.startsWith(userPrefix(userId)))
+      throw new Error('Photo does not belong to this user');
+  };
+  const removeWhere = async (prefix: string) => {
+    const all = await kv.keys();
+    await Promise.all(all.filter((k) => k.startsWith(prefix)).map((k) => kv.del(k)));
+  };
+  return {
+    async put(userId, woId, blob) {
+      const id = `${userPrefix(userId)}${enc(woId)}:${crypto.randomUUID()}`;
+      await kv.set(id, blob);
+      return id;
+    },
+    async read(userId, localId) {
+      own(userId, localId);
+      const blob = await kv.get(localId);
+      if (!blob) throw new Error('Stored photo is missing');
+      return blob;
+    },
+    async remove(userId, localId) {
+      own(userId, localId);
+      await kv.del(localId);
+    },
+    removeForWorkOrder: (userId, woId) => removeWhere(`${userPrefix(userId)}${enc(woId)}:`),
+    removeAll: (userId) => removeWhere(userPrefix(userId)),
+  };
+}
+
+let shared: PhotoStore | null = null;
+/** The one photo store of this tab. */
+export function getPhotoStore(): PhotoStore {
+  return (shared ??= createPhotoStore());
+}
+export function resetPhotoStoreForTests(next: PhotoStore | null = null): void {
+  shared = next;
+}

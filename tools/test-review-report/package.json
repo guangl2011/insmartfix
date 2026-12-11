@@ -1,0 +1,18 @@
+{
+  "name": "@insmartfix/test-review-report",
+  "version": "0.0.0",
+  "private": true,
+  "description": "TEST_PLAN §9 seed generator (plan M6-T10): FR to T-ID to result matrix, coverage table and defect list from CI results.",
+  "type": "module",
+  "scripts": {
+    "report": "node ./report.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "vitest": "4.1.12"
+  }
+}

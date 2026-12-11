@@ -3,8 +3,14 @@
  * Pure functions so they are unit-tested; `coldstart.mjs` drives adb with them.
  */
 
-/** The `TotalTime` (ms) from `adb shell am start -W` output, or null if absent. */
+/**
+ * The `TotalTime` (ms) from `adb shell am start -W` output, or null when absent or when the
+ * launch was not a successful COLD start (a crash or warm/hot launch is not a valid sample).
+ * Note: TotalTime is time to the first frame of the launch activity.
+ */
 export function parseTotalTime(output) {
+  if (!/^\s*Status:\s*ok\s*$/m.test(output)) return null;
+  if (!/^\s*LaunchState:\s*COLD\s*$/m.test(output)) return null;
   const m = /^\s*TotalTime:\s*(\d+)\s*$/m.exec(output);
   return m ? Number(m[1]) : null;
 }
@@ -21,6 +27,6 @@ export function summarize(timesMs, budgetMs) {
     medianMs: median,
     maxMs: sorted[sorted.length - 1],
     budgetMs,
-    withinBudget: median <= budgetMs,
+    withinBudget: median < budgetMs,
   };
 }

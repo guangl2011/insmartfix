@@ -1,0 +1,1 @@
+<testsuites><testsuite name="maestro"><testcase classname="flow" name="T-COMP-3 completion survives kill"/><testcase classname="flow" name="T-AUTH-1 login"/></testsuite></testsuites>

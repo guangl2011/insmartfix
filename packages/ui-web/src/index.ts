@@ -32,6 +32,7 @@ export {
   PreDiagnosticPacket,
   type PreDiagnosticPacketProps,
 } from './PreDiagnosticPacket';
+export { PhotoPicker, type PhotoPickerProps, type PickerPhoto } from './PhotoPicker';
 export { RiskBadge, riskLabel, type RiskBadgeProps } from './RiskBadge';
 export { Sheet, type SheetProps } from './Sheet';
 export { Skeleton, SkeletonList, type SkeletonListProps, type SkeletonProps } from './Skeleton';
