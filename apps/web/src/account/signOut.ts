@@ -7,15 +7,17 @@
  *  2. Once the cookie is gone, wipe this user's drafts, cached packets and queue (`wipeUserData`).
  *     The wipe never throws; a step that fails is reported as `wiped: false`.
  */
+import { REVOKED_HEADER } from './notices';
 import type { BrowserApiOptions } from '../data/browser';
 import { clearSessionMarker, wipeUserData } from './wipe';
 
-export type SignOutResult = { ok: true; wiped: boolean } | { ok: false };
+export type SignOutResult = { ok: true; wiped: boolean; revoked: boolean } | { ok: false };
 
 export async function signOut(userId: string, api: BrowserApiOptions = {}): Promise<SignOutResult> {
   const { origin: base, fetchImpl } = api;
   const origin =
     base ?? (typeof window === 'undefined' ? 'http://localhost' : window.location.origin);
+  let revoked = true;
   try {
     const request = new Request(`${origin}/api/auth/logout`, {
       method: 'POST',
@@ -24,6 +26,7 @@ export async function signOut(userId: string, api: BrowserApiOptions = {}): Prom
     });
     const res = await (fetchImpl ?? ((r: Request) => fetch(r)))(request);
     if (!res.ok) return { ok: false };
+    revoked = res.headers.get(REVOKED_HEADER) !== '0';
   } catch {
     return { ok: false };
   }
@@ -31,6 +34,7 @@ export async function signOut(userId: string, api: BrowserApiOptions = {}): Prom
   await wipeUserData(userId).catch(() => {
     wiped = false;
   });
-  await clearSessionMarker().catch(() => {});
-  return { ok: true, wiped };
+  // Keep the marker when the wipe failed: /login then retries it (SessionSweep sees the dead session).
+  if (wiped) await clearSessionMarker().catch(() => {});
+  return { ok: true, wiped, revoked };
 }

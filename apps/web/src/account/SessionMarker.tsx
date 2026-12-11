@@ -46,8 +46,14 @@ export function SessionSweep({ api }: { api?: BrowserApiOptions } = {}) {
         if (!userId) return;
         const res = await createBrowserApi({ origin, fetchImpl }).GET('/v1/me');
         if (!live || res.response.status !== 401) return;
-        await wipeUserData(userId).catch(() => {});
-        await clearSessionMarker();
+        // A sign-in may have landed while the request was out: never sweep a session that moved on.
+        if ((await readSessionMarker()) !== userId || !live) return;
+        const wiped = await wipeUserData(userId).then(
+          () => true,
+          () => false,
+        );
+        // A failed wipe keeps the marker so the next visit retries it.
+        if (wiped && (await readSessionMarker()) === userId) await clearSessionMarker();
       } catch {
         /* offline or unreachable: keep everything */
       }

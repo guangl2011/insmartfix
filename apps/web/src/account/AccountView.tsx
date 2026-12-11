@@ -21,7 +21,6 @@ export const ACCOUNT_COPY = {
   /** Web only: the cookie can only be cleared by the server, so Sign out needs a connection. */
   offline: "You're offline. Connect to sign out.",
   failed: "Couldn't sign out. Check your connection and try again.",
-  wipeFailed: "You're signed out, but some saved data on this device could not be removed.",
 } as const;
 
 export const DEFAULT_SUPPORT_URL = 'https://insmart.ai/support';
@@ -87,7 +86,13 @@ export function AccountView({ api, supportUrl = resolveSupportUrl() }: AccountVi
       setFailed(true);
       return;
     }
-    router.replace('/login');
+    // A failed wipe outranks a missed revocation; either way the user is told on /login.
+    const notice = !result.wiped
+      ? '?notice=wipe-failed'
+      : !result.revoked
+        ? '?notice=not-revoked'
+        : '';
+    router.replace(`/login${notice}`);
     router.refresh();
   };
 

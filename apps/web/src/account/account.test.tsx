@@ -204,6 +204,29 @@ describe('T-ACCT-1 + T-AUTH-13: sign out (FR-8.1, D11)', () => {
     expect(refresh).toHaveBeenCalled();
   });
 
+  it('tells the user on /login when the server could not end the session everywhere', async () => {
+    const { user } = setup({
+      fetchImpl: async () => new Response(null, { status: 204, headers: { 'x-ifx-revoked': '0' } }),
+    });
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(await screen.findByTestId('signout-confirm'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/login?notice=not-revoked'));
+  });
+
+  it('a failed wipe is reported and keeps the marker so /login retries it', async () => {
+    ls.setItem(SESSION_KEY, 'u1');
+    resetDraftStoreForTests({
+      listUnsent: async () => [],
+      clearAllForUser: () => Promise.reject(new Error('blocked')),
+      dispose: async () => {},
+    } as never);
+    const { user } = setup();
+    await user.click(screen.getByTestId('action-primary'));
+    await user.click(await screen.findByTestId('signout-confirm'));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/login?notice=wipe-failed'));
+    expect(ls.getItem(SESSION_KEY)).toBe('u1');
+  });
+
   it('drops a pending autosave so it cannot be written back after the wipe', async () => {
     getDraftStore().save('u1', WO, { notes: 'late' } as never);
     const { user } = setup();
@@ -327,6 +350,20 @@ describe('T-AUTH-13: session expiry wipes too (FR-8.1)', () => {
     await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
     expect(keysFor('u1')).toHaveLength(5);
     expect(ls.getItem(SESSION_KEY)).toBe('u1');
+  });
+
+  it('a sign-in that lands while the check is in flight is never swept', async () => {
+    seed();
+    ls.setItem(SESSION_KEY, 'u1');
+    let answer!: (r: Response) => void;
+    const fetchImpl = vi.fn(() => new Promise<Response>((r) => (answer = r)));
+    render(<SessionSweep api={{ origin: ORIGIN, fetchImpl }} />);
+    await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+    ls.setItem(SESSION_KEY, 'u10'); // another account signed in meanwhile
+    answer(new Response('{}', { status: 401 }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(keysFor('u1')).toHaveLength(5);
+    expect(ls.getItem(SESSION_KEY)).toBe('u10');
   });
 
   it('no marker: nothing to sweep and no request is made', () => {

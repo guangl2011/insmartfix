@@ -117,6 +117,7 @@ describe('POST /api/auth/logout', () => {
     const out = await handleLogout(authed('/api/auth/logout', token, { method: 'POST' }), deps);
     expect(out.status).toBe(204);
     expect(out.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    expect(out.headers.get('x-ifx-revoked')).toBe('1');
     expect(seen).toHaveLength(1);
     expect(seen[0]!.url).toBe(`${API}/v1/auth/logout`);
     expect(seen[0]!.method).toBe('POST');
@@ -137,6 +138,7 @@ describe('POST /api/auth/logout', () => {
     });
     expect(res.status).toBe(204);
     expect(res.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    expect(res.headers.get('x-ifx-revoked')).toBe('0'); // the user is told
     const unavailable = async (): Promise<Upstream> => ({
       baseUrl: API,
       fetch: async () => new Response(null, { status: 503 }),
@@ -145,6 +147,7 @@ describe('POST /api/auth/logout', () => {
       upstream: unavailable,
     });
     expect(res2.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    expect(res2.headers.get('x-ifx-revoked')).toBe('0');
   });
 
   it('T-AUTH-17: refuses a cross-site logout', async () => {
