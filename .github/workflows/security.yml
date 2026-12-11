@@ -25,6 +25,8 @@ permissions:
 env:
   NODE_VERSION: '22'
   UV_VERSION: '0.11.32'
+  # Pinned scanner image (a floating `stable` tag makes the 0-High gate non-reproducible).
+  ZAP_IMAGE: ghcr.io/zaproxy/zaproxy:2.16.1
 
 jobs:
   stack:
@@ -64,6 +66,7 @@ jobs:
         with:
           target: http://localhost:3000
           fail_action: false
+          docker_name: ${{ env.ZAP_IMAGE }}
           allow_issue_writing: false
           artifact_name: zap-baseline-web
       - name: ZAP API scan · OpenAPI (unauthenticated)
@@ -71,7 +74,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p zap-wrk && chmod 777 zap-wrk
-          docker run --rm --network host -v "$PWD/zap-wrk:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+          docker run --rm --network host -v "$PWD/zap-wrk:/zap/wrk:rw" "$ZAP_IMAGE" \
             zap-api-scan.py -t http://localhost:8000/openapi.json -f openapi -J zap-api.json -I
       - name: Gate (0 High alerts per TEST_PLAN §8.4, headers, PII, scans ran)
         env:
@@ -138,6 +141,7 @@ jobs:
         with:
           target: ${{ vars.WEB_URL || vars.STAGING_WEB_URL }}
           fail_action: false
+          docker_name: ${{ env.ZAP_IMAGE }}
           allow_issue_writing: false
           artifact_name: zap-baseline-staging-web
       - name: ZAP API scan · OpenAPI (unauthenticated)
@@ -146,7 +150,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p zap-wrk && chmod 777 zap-wrk
-          docker run --rm -v "$PWD/zap-wrk:/zap/wrk:rw" ghcr.io/zaproxy/zaproxy:stable \
+          docker run --rm -v "$PWD/zap-wrk:/zap/wrk:rw" "$ZAP_IMAGE" \
             zap-api-scan.py -t "${API_URL%/}/openapi.json" -f openapi -J zap-api.json -I
       - name: Gate (0 High alerts per TEST_PLAN §8.4, headers, scans ran)
         if: steps.cfg.outputs.configured == 'true'
