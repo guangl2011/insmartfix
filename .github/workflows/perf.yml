@@ -8,7 +8,8 @@
 #   missing, until then.
 #
 # Called from nightly.yml; also runnable by hand. Environment `staging` needs: variable API_URL and
-# secret SEED_PASSWORD (the same ones deploy-staging.yml uses).
+# secret SEED_PASSWORD (the password of the seeded accounts; `make seed ENV=staging` uses the same
+# secret). This replaces the old repository variable STAGING_API_URL, which is no longer read.
 name: Perf
 
 on:
@@ -67,20 +68,21 @@ jobs:
         if: always()
         run: docker compose -f infra/docker-compose.yml down -v
 
-  staging-config:
-    name: Is staging configured?
+  staging:
+    # Runs in the `staging` environment but only does work when it holds API_URL and SEED_PASSWORD
+    # (spec D8); otherwise one warning names what is missing and the job passes.
+    name: k6 · staging, 10 min at 50 rps (T-PERF-1)
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     environment: staging
-    outputs:
-      configured: ${{ steps.check.outputs.configured }}
+    env:
+      BASE_URL: ${{ vars.API_URL }}
+      SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
     steps:
-      - id: check
-        env:
-          API_URL: ${{ vars.API_URL }}
-          SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+      - id: cfg
         run: |
           missing=()
-          [ -n "$API_URL" ] || missing+=(API_URL)
+          [ -n "$BASE_URL" ] || missing+=(API_URL)
           [ -n "$SEED_PASSWORD" ] || missing+=(SEED_PASSWORD)
           if [ "${#missing[@]}" -eq 0 ]; then
             echo "configured=true" >> "$GITHUB_OUTPUT"
@@ -90,26 +92,17 @@ jobs:
             echo "::warning title=k6 staging blocked::$msg"
             echo "$msg" >> "$GITHUB_STEP_SUMMARY"
           fi
-
-  staging:
-    name: k6 · staging, 10 min at 50 rps (T-PERF-1)
-    needs: staging-config
-    if: needs.staging-config.outputs.configured == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    environment: staging
-    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.cfg.outputs.configured == 'true'
       - uses: grafana/setup-k6-action@43b9fc21641a76002687994433dd586f56e791b1 # v1.2.2
+        if: steps.cfg.outputs.configured == 'true'
       - name: k6 run
-        env:
-          BASE_URL: ${{ vars.API_URL }}
-          SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+        if: steps.cfg.outputs.configured == 'true'
         run: |
           k6 run -e BASE_URL="$BASE_URL" -e RATE=50 -e DURATION=10m \
             --summary-export k6-staging.json infra/k6/api-load.js
       - name: Summary
-        if: always()
+        if: always() && steps.cfg.outputs.configured == 'true'
         run: |
           test -f k6-staging.json || exit 0
           {
@@ -118,7 +111,7 @@ jobs:
             jq -r '.metrics.http_reqs | "requests \(.count) at \(.rate) rps"' k6-staging.json
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: always() && steps.cfg.outputs.configured == 'true'
         with:
           name: k6-staging
           path: k6-staging.json

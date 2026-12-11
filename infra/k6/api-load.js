@@ -16,14 +16,15 @@
 //    8% owner work order detail  GET /v1/workorders/{id}          (owner, includes ranked candidates)
 //    7% failure-code catalog     GET /v1/failure-codes            (marco)
 //    5% readiness                GET /v1/readyz                   (anonymous)
-// LOGIN scenario, ~3 per minute alternating two seeded contractors: login is rate limited to 5 per
-// minute per account and IP (NFR-6) and bcrypt-bound, so it is tracked on its own threshold
+// LOGIN scenario, 1 per minute rotating three seeded accounts: login is limited to 5 per minute and
+// 20 per hour per account (NFR-6), so a re-run within the hour must not exhaust it; it is argon2-bound, so it is tracked on its own threshold
 // (LOGIN_P95_MS, default 800) instead of being mixed into the 50 rps figure.
 //
 // Not covered: accept / transition / complete. They consume seeded state, and a fixture generator
 // per iteration does not exist yet; the plan row lists them, this script does not fake them.
 import http from 'k6/http';
 import { check, fail } from 'k6';
+import exec from 'k6/execution';
 
 const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
 const RATE = Number(__ENV.RATE || 50);
@@ -40,10 +41,13 @@ const OWNER = 'owner@test.insmart.ai';
 const WO_ACCEPTED = '7d159866-2434-4b68-8dda-deb4f30bf8e4';
 const WO_ARRIVED = 'b56502ad-420e-4e76-ad52-993f4d941147';
 
+// Unauthenticated, the scenario is named differently so the p95 gate below (keyed on `reads`)
+// cannot be satisfied by a health-only run.
+const READS = AUTHENTICATED ? 'reads' : 'health_only';
 const scenarios = {
-  reads: {
+  [READS]: {
     executor: 'constant-arrival-rate',
-    exec: AUTHENTICATED ? 'reads' : 'health',
+    exec: READS === 'reads' ? 'reads' : 'health',
     rate: RATE,
     timeUnit: '1s',
     duration: DURATION,
@@ -55,11 +59,11 @@ if (AUTHENTICATED) {
   scenarios.logins = {
     executor: 'constant-arrival-rate',
     exec: 'logins',
-    rate: 3,
+    rate: 1,
     timeUnit: '1m',
     duration: DURATION,
-    preAllocatedVUs: 2,
-    maxVUs: 4,
+    preAllocatedVUs: 1,
+    maxVUs: 2,
   };
 }
 
@@ -67,8 +71,8 @@ export const options = {
   scenarios,
   thresholds: {
     // The T-PERF-1 gate: the read mix only (scenario tag), so login cost cannot hide in or inflate it.
-    'http_req_duration{scenario:reads}': [`p(95)<${P95_MS}`],
-    'http_req_failed{scenario:reads}': ['rate<0.005'],
+    [`http_req_duration{scenario:${READS}}`]: [`p(95)<${P95_MS}`],
+    [`http_req_failed{scenario:${READS}}`]: ['rate<0.005'],
     checks: ['rate>0.995'],
     ...(AUTHENTICATED ? { 'http_req_duration{scenario:logins}': [`p(95)<${LOGIN_P95_MS}`] } : {}),
   },
@@ -96,7 +100,12 @@ export function setup() {
   for (const email of [MARCO, OWNER]) {
     const res = login(email);
     if (res.status !== 200) {
-      fail(`setup login for a seeded account failed with HTTP ${res.status}: is the stack seeded?`);
+      fail(
+        `setup login for a seeded account failed with HTTP ${res.status}: ` +
+          (res.status === 429
+            ? 'login rate limit (20 per hour per account), wait or use a fresh stack'
+            : 'is the stack seeded?'),
+      );
     }
     tokens[email] = res.json('access_token');
   }
@@ -127,7 +136,8 @@ export function reads(tokens) {
 }
 
 export function logins() {
-  const res = login(Math.random() < 0.5 ? MARCO : ANA);
+  const accounts = [MARCO, ANA, OWNER];
+  const res = login(accounts[exec.scenario.iterationInTest % accounts.length]);
   check(res, { 'login 200': (r) => r.status === 200 });
 }
 
