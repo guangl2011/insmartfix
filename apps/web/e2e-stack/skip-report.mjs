@@ -7,6 +7,7 @@
  *   node skip-report.mjs <results.json>... >> "$GITHUB_STEP_SUMMARY"
  */
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
 /** Walks a Playwright JSON report and returns one row per test (title path, project, status). */
 export function collect(report) {
@@ -52,7 +53,7 @@ export function render(rows) {
   return lines.join('\n');
 }
 
-if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop())) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const rows = process.argv.slice(2).flatMap((f) => {
     try {
       return collect(JSON.parse(readFileSync(f, 'utf8')));

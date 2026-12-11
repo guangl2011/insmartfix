@@ -47,6 +47,8 @@ export default {
   ...base,
   // A shared stack has a handful of offers (TEST_PLAN §5): one worker keeps the specs from racing
   // each other for them. Skips are reported by e2e-stack/skip-report.mjs, never silent.
+  // The mutating phase uses up offers, so a retry would find nothing and hide the first failure.
+  retries: phase === 'mutating' ? 0 : base.retries,
   fullyParallel: false,
   workers: 1,
   reporter: [

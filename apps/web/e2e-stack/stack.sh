@@ -17,7 +17,10 @@ COMPOSE=(docker compose -f infra/docker-compose.yml)
 
 case "${1:-up}" in
   up) ;;
-  reset) "${COMPOSE[@]}" down -v --remove-orphans ;;
+  reset)
+    # Deletes the compose volumes (Postgres, MinIO): never by accident on a developer machine.
+    [ -n "${CI:-}${STACK_RESET_OK:-}" ] || { echo "reset deletes the local stack's data: set STACK_RESET_OK=1" >&2; exit 2; }
+    "${COMPOSE[@]}" down -v --remove-orphans ;;
   *) echo "usage: stack.sh up|reset" >&2; exit 2 ;;
 esac
 "${COMPOSE[@]}" up -d --build --wait --wait-timeout 300

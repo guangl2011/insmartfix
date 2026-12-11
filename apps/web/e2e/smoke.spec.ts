@@ -23,8 +23,9 @@ test('web server reaches the API when DATA_SOURCE=live @smoke', async ({ page })
 //   E2E_BASE_URL=https://staging.example SEED_PASSWORD=... E2E_EMAIL=marco@test.insmart.ai \
 //     pnpm --filter @insmartfix/web e2e:smoke:ring
 //
-// It never skips: an empty inbox is a failed smoke (reseed), because a smoke that quietly does
-// nothing is worse than none.
+// Against a stack or ring it never skips: an empty inbox is a failed smoke (reseed), because a
+// smoke that quietly does nothing is worse than none. Without E2E_BASE_URL (the default mock run,
+// three projects in parallel) it is skipped, since it uses up an offer.
 const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
 const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 
@@ -36,6 +37,10 @@ test.describe('ring smoke', () => {
     page,
   }) => {
     test.setTimeout(180_000);
+    test.skip(
+      !process.env.E2E_BASE_URL,
+      'uses up an offer: run it against a stack or ring (pnpm e2e:smoke:ring), not in the default mock run',
+    );
     if (process.env.E2E_BASE_URL && !process.env.SEED_PASSWORD)
       throw new Error('SEED_PASSWORD is required for the ring smoke (the smoke account password)');
     const offers = () => page.getByRole('region', { name: /Offers/ }).getByRole('link');
@@ -57,7 +62,9 @@ test.describe('ring smoke', () => {
       await page.locator(`a[href="${href}"]`).first().click();
       await expect(page).toHaveURL(new RegExp(`${href}$`));
       const primary = page.getByTestId('action-primary');
-      if ((await primary.textContent({ timeout: 10_000 }))?.trim() === 'Accept') {
+      // An expired or taken offer may show no action at all: move on to the next one.
+      const label = await primary.textContent({ timeout: 10_000 }).catch(() => null);
+      if (label?.trim() === 'Accept') {
         await primary.click();
         const ok = await expect(page.getByTestId('detail-state'))
           .toHaveText(/Accepted/, { timeout: 10_000 })
