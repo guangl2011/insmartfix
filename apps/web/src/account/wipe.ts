@@ -22,6 +22,7 @@
 import { draftKey, queueKey, type StoragePort } from '@insmartfix/core';
 import { createLocalStorage } from '../adapters';
 import { wipeDraftsForUser } from '../completion/draftStore';
+import { wipeLiveQueue } from '../completion/liveQueue';
 import { detailCachePrefix } from '../jobs/cache';
 
 /** Whose session this browser last held (a user id, not a secret): a different user signing in wipes it. */
@@ -48,6 +49,8 @@ export async function wipeUserData(
 ): Promise<void> {
   const steps = [
     () => wipeDraftsForUser(userId),
+    // The live queue instance (in-flight send, in-memory state) and the stored photos.
+    () => wipeLiveQueue(userId),
     // Belt and braces for drafts the shared store did not know about (another tab, an older build).
     () => deleteKeys(storage, draftKey(userId, '')),
     () => deleteKeys(storage, detailCachePrefix(userId)),

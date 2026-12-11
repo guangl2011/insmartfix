@@ -1,18 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { signInCached } from './session';
 import { seriousViolations } from './axe';
 
 // M4-T2 shell. Runs against the mock API (DATA_SOURCE=mock) or the compose stack.
-const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
-const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 
 test.describe('T-NAV-1: app shell and routes', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
-    const res = await page.request.post('/api/auth/login', {
-      data: { email: EMAIL, password: PASSWORD },
-      headers: { origin: new URL(page.url()).origin },
-    });
-    expect(res.status()).toBe(200);
+    await signInCached(page);
   });
 
   test('two nav items and a disabled Voice stub; routes resolve', async ({ page }) => {

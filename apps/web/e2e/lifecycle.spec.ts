@@ -1,19 +1,13 @@
 import { expect, test } from '@playwright/test';
+import { signInCached } from './session';
 import { seriousViolations } from './axe';
 
 // M4-T8. Mutates the (mock or seeded) job, so it works on whatever is accepted or in progress and
 // skips when nothing is left in this run.
-const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
-const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 
 test.describe('Lifecycle', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
-    const res = await page.request.post('/api/auth/login', {
-      data: { email: EMAIL, password: PASSWORD },
-      headers: { origin: new URL(page.url()).origin },
-    });
-    expect(res.status()).toBe(200);
+    await signInCached(page);
   });
 
   test('T-LIFE-1, T-LIFE-2: confirm, advance, then Undo reverts the step', async ({ page }) => {
