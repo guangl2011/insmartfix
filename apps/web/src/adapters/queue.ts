@@ -8,6 +8,9 @@ import { apiErrorInfo, type ApiClient } from '@insmartfix/contracts';
 import type { QueueTransport } from '@insmartfix/core';
 import { MAX_PHOTO_BYTES, type PhotoStore } from './photos';
 
+const REQUEST_TIMEOUT_MS = 20_000;
+const UPLOAD_TIMEOUT_MS = 70_000;
+
 /**
  * The error shape the core queue understands: a numeric `status` for an HTTP answer.
  *
@@ -41,6 +44,8 @@ export function createQueueTransport(
       const form = new FormData();
       form.append('file', blob, 'photo.jpg');
       const res = await api.POST('/v1/workorders/{wo}/photos', {
+        // A stalled connection must end in a retryable error, not an endless spinner.
+        signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
         params: { path: { wo: woId }, header: { 'Idempotency-Key': idempotencyKey } },
         body: form as never,
         bodySerializer: (b: unknown) => b as FormData,
@@ -51,6 +56,7 @@ export function createQueueTransport(
     },
     async complete({ woId, body, idempotencyKey }) {
       const res = await api.POST('/v1/workorders/{wo}/complete', {
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         params: { path: { wo: woId }, header: { 'Idempotency-Key': idempotencyKey } },
         body,
       });

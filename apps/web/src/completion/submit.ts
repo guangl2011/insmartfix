@@ -44,10 +44,14 @@ export interface SubmitState {
   submit: () => Promise<{ invalid: CompletionErrors | null }>;
   /** Resends the saved report (same key). */
   retry: () => Promise<void>;
+  /** Drops the saved report (and its queued photos) so the form can be edited and sent anew. */
+  discard: () => Promise<void>;
 }
 
 const completionOf = (items: QueueItem[], woId: string) =>
   items.find((i) => i.kind === 'complete' && i.woId === woId);
+const hasFailedPhoto = (items: QueueItem[], woId: string) =>
+  items.some((i) => i.kind === 'photo_upload' && i.woId === woId && !!i.lastError);
 const hasDeadPhoto = (items: QueueItem[], woId: string) =>
   items.some((i) => i.kind === 'photo_upload' && i.woId === woId && i.status === 'dead');
 
@@ -125,10 +129,15 @@ export function useSubmit(opts: {
       setPhase((p) => {
         if (p === 'done' || p === 'photo') return p; // a dead photo event arrived during the send
         if (hasDeadPhoto(items, woId)) return 'photo';
-        return settle(left, p === 'submitting' ? prev : p);
+        const next = settle(left, p === 'submitting' ? prev : p);
+        // A photo that failed on its own holds the completion back without touching its item.
+        if (next === 'queued' && isOnline() && hasFailedPhoto(items, woId)) return 'failed';
+        // Nothing more to send for a job that is already completed: drop the dead item.
+        if (next === 'conflict' && left) void queue.discard(left.id).catch(() => {});
+        return next;
       });
     },
-    [queue, woId, settle],
+    [queue, woId, settle, isOnline],
   );
 
   const submit = useCallback(async () => {
@@ -170,7 +179,14 @@ export function useSubmit(opts: {
     }
   }, [queue, woId, afterSend]);
 
+  const discard = useCallback(async () => {
+    authSeen.current = false;
+    for (const i of (await queue.list()).filter((x) => x.woId === woId)) await queue.discard(i.id);
+    setPhase('editing');
+  }, [queue, woId]);
+
   return {
+    discard,
     phase,
     errors: attempted && draft ? validateCompletion(draft, codes).errors : {},
     attempted,

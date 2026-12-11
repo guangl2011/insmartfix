@@ -27,7 +27,10 @@ export function fitWithin(width: number, height: number, max = MAX_PHOTO_EDGE) {
   const long = Math.max(width, height);
   if (!(long > max)) return { width, height };
   const scale = max / long;
-  return { width: Math.round(width * scale), height: Math.round(height * scale) };
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+  };
 }
 
 export interface Decoded {

@@ -67,6 +67,8 @@ export function getLiveQueue(
   ports: { connectivity: ConnectivityPort; visibility: VisibilityPort },
   deps: LiveQueueDeps = {},
 ): { queue: OfflineQueue; photos: PhotoStore } {
+  // A server render must never leave a process-wide queue behind (it would outlive the request).
+  if (typeof window === 'undefined') return create(userId, ports, deps);
   if (live && live.userId !== userId) void disposeLiveQueue();
   live ??= create(userId, ports, deps);
   return live;

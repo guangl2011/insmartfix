@@ -158,7 +158,7 @@ export function CompletionScreen({
           : { photos: [...d.photos, { local_id: id }] },
       );
       // Upload it ahead of the completion (offline: it waits in the queue).
-      void queue.enqueuePhoto(detail.wo_id, id);
+      void queue.enqueuePhoto(detail.wo_id, id).catch(() => {});
     } catch (e) {
       setPhotoError(
         e instanceof PhotoError
@@ -243,6 +243,15 @@ export function CompletionScreen({
                 Retry now
               </Button>
             )}
+            {phase === 'auth' ? (
+              <Button
+                variant="quiet"
+                data-testid="completion-discard"
+                onClick={() => void sub.discard()}
+              >
+                Discard saved report
+              </Button>
+            ) : null}
             <Button variant="quiet" data-testid="completion-queued-inbox" onClick={toInbox}>
               Back to Inbox
             </Button>
@@ -384,8 +393,9 @@ export function CompletionScreen({
       <Toast
         message={toast ?? (restored && !restoredSeen ? COMPLETION_COPY.restored : null)}
         onHide={() => {
+          // The restored notice counts as seen only once it was the message that was shown.
+          if (toast === null) setRestoredSeen(true);
           setToast(null);
-          setRestoredSeen(true);
         }}
         bottomOffsetPx={barHeight}
       />

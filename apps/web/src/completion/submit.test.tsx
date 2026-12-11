@@ -690,4 +690,28 @@ describe('one status at a time (ux P2)', () => {
     expect(screen.getByTestId('completion-resend-note')).toHaveTextContent(COMPLETION_COPY.resend);
     expect(COMPLETION_COPY.resend).not.toMatch(/Already submitted/);
   });
+
+  it('an expired or foreign session can never trap a report: it can be discarded and edited again', async () => {
+    const { user } = setup({ complete: () => failure(404, 'NOT_FOUND') });
+    await fillValid(user);
+    await submit(user);
+    await waitFor(() => expect(screen.getByTestId('completion-auth')).not.toBeEmptyDOMElement());
+    expect(screen.getByTestId('notes')).toBeDisabled();
+    await user.click(screen.getByTestId('completion-discard'));
+    await waitFor(() => expect(screen.getByTestId('notes')).toBeEnabled());
+    expect(screen.getByTestId('notes')).toHaveValue('Replaced the fan motor');
+    expect(screen.getByTestId('completion-auth')).toBeEmptyDOMElement();
+  });
+
+  it('a photo that fails to upload while online surfaces as a failure with Retry, not "back online"', async () => {
+    const { user } = setup({ photos: () => failure(503, 'UNAVAILABLE') });
+    await fillValid(user);
+    await user.upload(
+      screen.getByTestId('photo-input-library'),
+      new File(['x'], 'p.jpg', { type: 'image/jpeg' }),
+    );
+    await screen.findByTestId('photo-0');
+    await submit(user);
+    expect(await screen.findByTestId('completion-failed')).toBeInTheDocument();
+  });
 });
