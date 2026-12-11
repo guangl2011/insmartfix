@@ -2,6 +2,7 @@
 import { useEffect, useMemo } from 'react';
 import {
   createOfflineQueue,
+  queueKey,
   type ConnectivityPort,
   type OfflineQueue,
   type StoragePort,
@@ -129,4 +130,38 @@ export function useLiveQueue(userId: string, deps: LiveQueueDeps = {}) {
     };
   }, [value]);
   return value;
+}
+
+/**
+ * Sign-out / session expiry (FR-8.1): once the session is gone, forgets this user's queue. A live
+ * queue is cleared (waits for the request in flight, records nothing after it) and disposed, so
+ * nothing is sent or written back; the user's stored photos are deleted either way.
+ */
+export async function wipeLiveQueue(userId: string): Promise<void> {
+  const l = live?.userId === userId ? live : null;
+  const photos = l?.photos ?? getPhotoStore();
+  const results = await Promise.allSettled([
+    l ? l.queue.clearAll().then(() => disposeLiveQueue()) : Promise.resolve(),
+    photos.removeAll(userId),
+  ]);
+  const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
+/** Work orders with a completion waiting in the user's queue (sent or not yet confirmed). */
+export async function queuedCompletionWoIds(userId: string): Promise<string[]> {
+  const items = live?.userId === userId ? await live.queue.list() : readStoredQueue(userId);
+  return items.flatMap((i) => (i.kind === 'complete' ? [i.woId] : []));
+}
+
+function readStoredQueue(userId: string): Array<{ kind: string; woId: string }> {
+  try {
+    const raw = window.localStorage.getItem(queueKey(userId));
+    const parsed = raw ? (JSON.parse(raw) as { items?: unknown }) : null;
+    return Array.isArray(parsed?.items)
+      ? (parsed.items as Array<{ kind: string; woId: string }>)
+      : [];
+  } catch {
+    throw new Error('Unreadable queue');
+  }
 }

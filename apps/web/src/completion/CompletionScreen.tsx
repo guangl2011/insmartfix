@@ -39,7 +39,7 @@ export const COMPLETION_COPY = {
   rejected: "The server couldn't accept this report. Check your entries and submit again.",
   conflict: 'This job was already completed. Nothing more to send.',
   auth: 'Sign in to send your saved report.',
-  resend: 'Already submitted. Retrying the saved report; later edits will not be sent.',
+  resend: 'Your report is saved and will be sent as it is, so the form is locked until it goes.',
   invalid: (n: number) => `Fix ${n} ${n === 1 ? 'field' : 'fields'} below.`,
   doneTitle: 'Job logged',
   success: (asset: string) => `Logged. This updates ${asset}'s record and the system's prediction.`,
@@ -312,7 +312,7 @@ export function CompletionScreen({
                   errors={shown}
                   onChange={update}
                   onBlurField={touch}
-                  disabled={phase === 'submitting'}
+                  disabled={phase === 'submitting' || sent}
                   photos={
                     <PhotoPicker
                       photos={draft.photos.map((p) => ({
@@ -373,7 +373,7 @@ export function CompletionScreen({
               data-testid="save-draft"
               busy={saving}
               busyLabel="Saving…"
-              disabled={draft === null || phase === 'submitting'}
+              disabled={draft === null || phase === 'submitting' || sent}
               onClick={() => void onSave()}
             >
               Save draft

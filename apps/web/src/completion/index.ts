@@ -7,5 +7,7 @@ export {
   disposeLiveQueue,
   getLiveQueue,
   resetLiveQueueForTests,
+  queuedCompletionWoIds,
+  wipeLiveQueue,
   wipeQueueForUser,
 } from './liveQueue';

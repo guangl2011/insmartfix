@@ -679,4 +679,15 @@ describe('one status at a time (ux P2)', () => {
     expect(note.closest('[role="status"]')).not.toBeNull();
     expect(screen.queryByTestId('draft-restored')).not.toBeInTheDocument();
   });
+
+  it('locks the form while the saved report waits, so no edit is silently dropped', async () => {
+    const { user } = setup({ complete: () => failure(500) });
+    await fillValid(user);
+    await submit(user);
+    await screen.findByTestId('completion-failed');
+    expect(screen.getByTestId('notes')).toBeDisabled();
+    expect(screen.getByTestId('save-draft')).toBeDisabled();
+    expect(screen.getByTestId('completion-resend-note')).toHaveTextContent(COMPLETION_COPY.resend);
+    expect(COMPLETION_COPY.resend).not.toMatch(/Already submitted/);
+  });
 });

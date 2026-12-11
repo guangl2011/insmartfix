@@ -107,7 +107,8 @@ export function idbKeyValue(): KeyValue {
     get: (k) => get<Blob>(k, s()),
     set: (k, v) => set(k, v, s()),
     del: (k) => del(k, s()),
-    keys: async () => (await idbKeys(s())).map(String),
+    // No IndexedDB (private mode, old browser, tests): nothing was ever stored.
+    keys: async () => (typeof indexedDB === 'undefined' ? [] : (await idbKeys(s())).map(String)),
   };
 }
 
