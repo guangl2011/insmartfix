@@ -64,6 +64,9 @@ describe('T-WO-1: DecisionSummaryCard (FR-3.2)', () => {
     render(<DecisionSummaryCard decision={decision} now={NOW} />);
     const toggle = screen.getByTestId('decision-evidence-toggle');
     expect(toggle).toHaveTextContent('Based on 3 recent events + 2 active insights');
+    // NFR-4: one teal per view. The confidence line is neutral and underlined, not teal.
+    expect(toggle.className).not.toMatch(/brand/);
+    expect(toggle).toHaveClass('underline', 'text-primary');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('decision-evidence')).not.toBeVisible();
     await user.click(toggle);
