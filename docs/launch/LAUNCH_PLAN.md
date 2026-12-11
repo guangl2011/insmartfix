@@ -12,6 +12,7 @@
 | Apple Developer Program + App Store Connect API key | TestFlight, App Store | EAS credentials |
 | Google Play Console + service-account JSON | Play internal / production tracks | EAS credentials |
 | Domain + DNS (e.g. `fix.insmartai.com`, `api.fix.insmartai.com`) | web + API | DNS provider |
+| Public web origin, `APP_ORIGIN` (https, origin only) and `TRUSTED_PROXY_HOPS` | web CSRF check and login rate limit; the production web server refuses to start without `APP_ORIGIN`. `infra/docker-compose.yml` is the local stack only (it sets the Host-origin opt-out); production deploys must not use it as is | deploy env |
 | Support URL and privacy policy URL | store listings, Account screen | config |
 
 The release-manager agent verifies these exist at S5 and reports any missing ones as *blocked* early, so G2 isn't held up.

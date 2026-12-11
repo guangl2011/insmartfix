@@ -9,6 +9,7 @@ import {
   publicOrigin,
   readLimited,
 } from './proxy';
+import { isSameOriginMutation } from './proxy-policy';
 import type { Upstream } from './upstream';
 
 const ORIGIN = 'http://app.test';
@@ -368,6 +369,30 @@ describe('T-AUTH-17: the public origin behind the standalone image', () => {
     expect(publicOrigin(standalone({ host: 'evil.test/x y' }), {} as never)).toBe(
       'http://0.0.0.0:3000',
     );
+  });
+
+  it('an invalid APP_ORIGIN never falls back to the Host header', () => {
+    const got = publicOrigin(standalone({ host: 'localhost:3000' }), {
+      APP_ORIGIN: 'not a url',
+    } as never);
+    expect(got).not.toContain('localhost');
+    expect(
+      isSameOriginMutation(
+        new Headers({ origin: 'http://localhost:3000', 'sec-fetch-site': 'same-origin' }),
+        got,
+      ),
+    ).toBe(false);
+  });
+
+  it('uppercase Host with a mismatched Origin is still refused', () => {
+    const req = standalone({ host: 'LOCALHOST:3000' });
+    const origin = publicOrigin(req, {} as never);
+    expect(
+      isSameOriginMutation(
+        new Headers({ origin: 'http://evil.test', 'sec-fetch-site': 'same-origin' }),
+        origin,
+      ),
+    ).toBe(false);
   });
 
   it('lowercases Host and accepts an IPv6 literal Host', () => {
