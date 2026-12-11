@@ -1,0 +1,65 @@
+import { expect, type Page, type TestInfo } from '@playwright/test';
+
+/** Shared helpers for the resilience suite (M6-T1, web half). Not a spec file. */
+export const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
+export const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
+
+/** NFR-5 / FR-2.5: a stale inbox heals within one refresh interval (20 s) once the API is back. */
+export const SELF_HEAL_MS = 20_000;
+/** Slack for the browser round trip on a loaded runner; the 20 s budget itself is asserted below. */
+export const HEAL_JITTER_MS = 2_000;
+
+export async function signIn(page: Page): Promise<void> {
+  await page.goto('/login');
+  const res = await page.request.post('/api/auth/login', {
+    data: { email: EMAIL, password: PASSWORD },
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(res.status()).toBe(200);
+}
+
+/** Opens the completion form of the first active job; returns false (caller skips) when none. */
+export async function openForm(page: Page): Promise<{ ok: boolean; reason: string }> {
+  await page.goto('/inbox');
+  const active = page.getByRole('region', { name: /Active/ }).getByRole('link');
+  if ((await active.count()) === 0) return { ok: false, reason: 'no active job in this run' };
+  const href = await active.first().getAttribute('href');
+  await page.goto(`${href}/complete`);
+  if (!/\/complete$/.test(page.url())) return { ok: false, reason: 'job is not in progress' };
+  await expect(page.getByTestId('completion-form')).toBeVisible();
+  return { ok: true, reason: '' };
+}
+
+export async function fillValid(page: Page, note = `resilience ${Date.now()}`): Promise<string> {
+  await page.getByRole('radio').first().click();
+  await page.getByTestId('matched-yes').click();
+  await page.getByTestId('labor-hours').fill('1.5');
+  await page.getByTestId('notes').fill(note);
+  return note;
+}
+
+/** Counts completion POSTs that reached the network (not those a route handler answered). */
+export function countCompletionPosts(page: Page): { readonly n: number; keys: string[] } {
+  const seen = { n: 0, keys: [] as string[] };
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && /\/workorders\/[^/]+\/complete$/.test(r.url())) {
+      seen.n += 1;
+      seen.keys.push(r.headers()['idempotency-key'] ?? '');
+    }
+  });
+  return seen;
+}
+
+export const serverError = {
+  status: 500,
+  contentType: 'application/json',
+  body: JSON.stringify({
+    error: { code: 'INTERNAL', message: 'injected' },
+    server_time: '2026-01-01T00:00:00Z',
+  }),
+};
+
+/** Records a measured value in the report so the nightly evidence shows the number, not just pass. */
+export function record(info: TestInfo, name: string, value: string | number): void {
+  info.annotations.push({ type: name, description: String(value) });
+}
