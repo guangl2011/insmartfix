@@ -294,6 +294,22 @@ jobs:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile --filter @insmartfix/web...
+      # Browsers and system deps first: the seeded offers carry short SLA deadlines (minutes), so
+      # the stack must be seeded right before the tests run. A slow apt mirror once took 20 minutes
+      # between the seed and the first test and every offer had expired.
+      - id: pw
+        run: echo "version=$(pnpm --filter @insmartfix/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - name: Install Playwright browsers (Chromium for Pixel 7/desktop, WebKit for iPhone 14)
+        if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @insmartfix/web exec playwright install --with-deps chromium webkit
+      - name: Install Playwright system deps (cache hit)
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @insmartfix/web exec playwright install-deps chromium webkit
       - name: Start the stack (postgres, minio, migrate, api, web, toxiproxy)
         run: |
           SEED_PASSWORD="$(openssl rand -hex 24)"
@@ -309,19 +325,6 @@ jobs:
             sleep 1
           done
           curl -ksf https://localhost:3443/api/healthz
-      - id: pw
-        run: echo "version=$(pnpm --filter @insmartfix/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: pw-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-      - name: Install Playwright browsers (Chromium for Pixel 7/desktop, WebKit for iPhone 14)
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter @insmartfix/web exec playwright install --with-deps chromium webkit
-      - name: Install Playwright system deps (cache hit)
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @insmartfix/web exec playwright install-deps chromium webkit
       - name: Playwright smoke (Pixel 7, iPhone 14, desktop)
         env:
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: ${{ github.workspace }}/pw-results/junit-playwright.xml
