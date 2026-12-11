@@ -5,6 +5,7 @@ import ScreenError from './error';
 import AccountPage from './account/page';
 import LoginPage from '../login/page';
 import RootPage from '../page';
+import { IdentityProvider, ShellProvider } from '@/src/shell';
 
 const redirect = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -16,7 +17,15 @@ describe('T-NAV-1: routes resolve', () => {
   it.each([['/account', AccountPage, 'Account']] as const)(
     '%s renders its title and is axe clean',
     async (_route, Page, title) => {
-      const { container } = render(<Page />);
+      const { container } = render(
+        <ShellProvider>
+          <IdentityProvider
+            me={{ user_id: 'u', name: 'Marco', role: 'contractor', tenant_id: 't' } as never}
+          >
+            <Page />
+          </IdentityProvider>
+        </ShellProvider>,
+      );
       expect(screen.getByRole('heading', { level: 1, name: title })).toBeInTheDocument();
       expect(await axeViolations(container)).toEqual([]);
     },

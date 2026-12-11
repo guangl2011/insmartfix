@@ -1,3 +1,4 @@
+import { SessionSweep } from '@/src/account';
 import { LoginForm } from '@/src/auth/LoginForm';
 
 /** Sign in (D§6.1): wordmark, tagline, email + password, one teal button. Nothing else. */
@@ -8,6 +9,7 @@ export default function LoginPage() {
         <h1 className="m-0 font-display text-display text-primary">InsmartFix</h1>
         <p className="m-0 text-body text-secondary">Jobs that arrive diagnosed.</p>
       </header>
+      <SessionSweep />
       <LoginForm />
     </main>
   );

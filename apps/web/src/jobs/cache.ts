@@ -3,8 +3,7 @@
  * the briefing they loaded (FR-3.8, T-WO-6). Keyed by user so another account on the same browser
  * never sees it. At most {@link MAX_CACHED_JOBS} jobs are kept per user; the oldest is evicted.
  *
- * TODO(M4-T11, release-blocking for G2): sign-out MUST clear `detailCachePrefix(userId)` (this
- * cache holds asset and maintenance data) and the real logout path must be verified to do it.
+ * Cleared on sign-out and session expiry by `wipeUserData` (src/account/wipe.ts, M4-T11).
  */
 import type { StoragePort } from '@insmartfix/core';
 import type { WorkOrderDetail } from '@insmartfix/contracts';

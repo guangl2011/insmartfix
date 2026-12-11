@@ -229,9 +229,32 @@ export async function handleLogin(request: Request, deps: ProxyDeps = {}): Promi
   }
 }
 
-/** `POST /api/auth/logout`: clear the cookie. (The upstream revocation call is M4-T11.) */
-export function handleLogout(request: Request): Response {
+const LOGOUT_TIMEOUT_MS = 5_000;
+
+/**
+ * `POST /api/auth/logout` (FR-8.1, T-AUTH-13, D11): revoke the token upstream FIRST, while the
+ * cookie still holds it, then clear the cookie. The revocation is best effort: if the API is
+ * unreachable or refuses, the cookie is still cleared (a user must never be trapped signed in)
+ * and the token simply runs to its own expiry. The browser can only drop an httpOnly cookie through
+ * this response, so the client wipes local data only after it gets the 204.
+ */
+export async function handleLogout(request: Request, deps: ProxyDeps = {}): Promise<Response> {
   if (!isSameOriginMutation(request.headers, publicOrigin(request))) return forbiddenOrigin();
+  const token = readSessionToken(request.headers.get('cookie'));
+  if (token) {
+    try {
+      const upstream = await (deps.upstream ?? getUpstream)();
+      await upstream.fetch(`${upstream.baseUrl}/v1/auth/logout`, {
+        method: 'POST',
+        headers: forwardHeaders(request.headers, token),
+        redirect: 'manual',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(LOGOUT_TIMEOUT_MS),
+      });
+    } catch {
+      /* best effort: see above */
+    }
+  }
   return new Response(null, {
     status: 204,
     headers: { ...NO_STORE, 'set-cookie': serializeCookie(clearedCookie()) },
