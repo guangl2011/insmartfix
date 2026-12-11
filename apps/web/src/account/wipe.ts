@@ -1,6 +1,6 @@
 /**
  * Everything the web app keeps on the device for one user, and how it is removed (FR-8.1, D11,
- * release-blocking for G2). Sign-out and session expiry both end here.
+ * release-blocking for G2). Sign-out and a different user signing in end here (session expiry alone keeps the data).
  *
  * What is wiped for `userId`:
  *  - completion drafts `draft:<uid>:*`, plus the pending in-memory autosaves of the shared draft

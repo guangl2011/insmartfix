@@ -135,7 +135,7 @@ export function useLiveQueue(userId: string, deps: LiveQueueDeps = {}) {
 }
 
 /**
- * Sign-out / session expiry (FR-8.1): once the session is gone, forgets this user's queue. A live
+ * Sign-out / a different user signing in (FR-8.1): once the session is gone, forgets this user's queue. A live
  * queue is cleared (waits for the request in flight, records nothing after it) and disposed, so
  * nothing is sent or written back; the user's stored photos are deleted either way.
  */

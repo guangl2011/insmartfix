@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createServerClock, draftKey, queueKey, systemClock } from '@insmartfix/core';
 import { axeViolations } from '../../test/axe';
@@ -357,6 +357,22 @@ describe("T-AUTH-13: session expiry KEEPS the same user's work; a different user
       [],
     );
     expect(keysFor('u10')).toHaveLength(3);
+  });
+
+  it('a stale pending-wipe flag for the user who just signed in is cleared, so a later expiry cannot wipe their new work', async () => {
+    seed();
+    ls.setItem(SESSION_KEY, 'u1');
+    ls.setItem(WIPE_PENDING_KEY, 'u1');
+    render(
+      <IdentityProvider me={ME}>
+        <SessionMarker />
+      </IdentityProvider>,
+    );
+    await waitFor(() => expect(ls.getItem(WIPE_PENDING_KEY)).toBeNull());
+    cleanup();
+    render(<PendingWipe />);
+    await new Promise((r) => setTimeout(r, 30));
+    expect(keysFor('u1')).toHaveLength(5);
   });
 
   it('no pending wipe: nothing to do', async () => {
