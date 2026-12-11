@@ -17,3 +17,7 @@ Without `SEED_PASSWORD` it only probes `/v1/readyz` and says it is not a T-PERF-
   is a trend guard chosen by the devops agent, not a spec number.
 - Accept, transition and complete are not in the mix: they consume seeded state and need a
   per-iteration fixture generator. The plan row lists them; this script does not pretend to cover them.
+
+The `staging` job in `perf.yml` binds to the `staging` environment to read `API_URL` and
+`SEED_PASSWORD`; do not add required reviewers or a wait timer to that environment, or the nightly
+would wait for approval. The old repository variable `STAGING_API_URL` is no longer read.

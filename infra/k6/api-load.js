@@ -16,8 +16,8 @@
 //    8% owner work order detail  GET /v1/workorders/{id}          (owner, includes ranked candidates)
 //    7% failure-code catalog     GET /v1/failure-codes            (marco)
 //    5% readiness                GET /v1/readyz                   (anonymous)
-// LOGIN scenario, 1 per minute rotating three seeded accounts: login is limited to 5 per minute and
-// 20 per hour per account (NFR-6), so a re-run within the hour must not exhaust it; it is argon2-bound, so it is tracked on its own threshold
+// LOGIN scenario, 1 per minute rotating three seeded accounts: login is limited to 5 per minute per
+// account and IP, 20 per hour per account, 30 per minute per IP (NFR-6), so a re-run within the hour must not exhaust it; it is argon2-bound, so it is tracked on its own threshold
 // (LOGIN_P95_MS, default 800) instead of being mixed into the 50 rps figure.
 //
 // Not covered: accept / transition / complete. They consume seeded state, and a fixture generator
@@ -103,7 +103,7 @@ export function setup() {
       fail(
         `setup login for a seeded account failed with HTTP ${res.status}: ` +
           (res.status === 429
-            ? 'login rate limit (20 per hour per account), wait or use a fresh stack'
+            ? 'login rate limit (5 per minute per account and IP, 20 per hour per account, 30 per minute per IP), wait or use a fresh stack'
             : 'is the stack seeded?'),
       );
     }
