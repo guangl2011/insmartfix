@@ -1,6 +1,12 @@
 'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { emptyCompletionDraft, type CompletionDraft, type DraftPart } from '@insmartfix/core';
+import {
+  COMPLETION_LIMITS,
+  emptyCompletionDraft,
+  type CompletionDraft,
+  type DraftPart,
+  type DraftPhoto,
+} from '@insmartfix/core';
 import { useShellPorts } from '../shell';
 import { getDraftStore } from './draftStore';
 
@@ -33,7 +39,21 @@ export function coerceDraft(data: unknown, technicianId: string): CompletionDraf
     notes: typeof d.notes === 'string' ? d.notes : '',
     technician_id:
       typeof d.technician_id === 'string' && d.technician_id ? d.technician_id : technicianId,
-    photos: base.photos,
+    photos: Array.isArray(d.photos)
+      ? d.photos
+          .flatMap((p): DraftPhoto[] => {
+            if (typeof p !== 'object' || p === null) return [];
+            const r = p as Record<string, unknown>;
+            if (typeof r.local_id !== 'string' || !r.local_id) return [];
+            return [
+              {
+                local_id: r.local_id,
+                ...(typeof r.photo_id === 'string' ? { photo_id: r.photo_id } : {}),
+              },
+            ];
+          })
+          .slice(0, COMPLETION_LIMITS.photosMax)
+      : base.photos,
   };
 }
 
@@ -42,7 +62,10 @@ export interface CompletionDraftState {
   draft: CompletionDraft | null;
   /** True when this draft came from storage, so the screen can say so. */
   restored: boolean;
-  update: (patch: Partial<CompletionDraft>) => void;
+  /** Applies a patch, or a function of the latest draft (so quick successive edits never clash). */
+  update: (
+    patch: Partial<CompletionDraft> | ((d: CompletionDraft) => Partial<CompletionDraft>),
+  ) => void;
   /** Writes now. Resolves false if the device refused the write. */
   saveNow: () => Promise<boolean>;
 }
@@ -79,10 +102,10 @@ export function useCompletionDraft(
   }, [userId, woId, technicianId, visibility]);
 
   const update = useCallback(
-    (patch: Partial<CompletionDraft>) => {
+    (patch: Partial<CompletionDraft> | ((d: CompletionDraft) => Partial<CompletionDraft>)) => {
       const prev = ref.current;
       if (!prev) return;
-      const next = { ...prev, ...patch };
+      const next = { ...prev, ...(typeof patch === 'function' ? patch(prev) : patch) };
       ref.current = next;
       setState((s) => (s ? { ...s, draft: next } : s));
       getDraftStore().save(userId, woId, next);

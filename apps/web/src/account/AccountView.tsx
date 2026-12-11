@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { Button, Sheet, StatusChip, StickyActionBar } from '@insmartfix/ui-web';
 import type { BrowserApiOptions } from '../data/browser';
 import { getDraftStore } from '../completion/draftStore';
+import { queuedCompletionWoIds } from '../completion/liveQueue';
 import { TopBar, useMe, useOnline } from '../shell';
 import { signOut } from './signOut';
 
@@ -59,12 +60,13 @@ export function AccountView({ api, supportUrl = resolveSupportUrl() }: AccountVi
   useEffect(() => {
     if (!confirming) return;
     let live = true;
-    getDraftStore()
-      .listUnsent(userId)
-      .then(
-        (list) => live && setUnsent(list.length),
-        () => live && setUnsent('unknown'),
-      );
+    // A report is unsent while its draft exists or its completion is still queued; a queued
+    // report keeps its draft until the server confirms, so count each job once.
+    Promise.all([getDraftStore().listUnsent(userId), queuedCompletionWoIds(userId)]).then(
+      ([drafts, queued]) =>
+        live && setUnsent(new Set([...drafts.map((d) => d.woId), ...queued]).size),
+      () => live && setUnsent('unknown'),
+    );
     return () => {
       live = false;
     };

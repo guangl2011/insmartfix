@@ -1,18 +1,12 @@
 import { expect, test } from '@playwright/test';
+import { signInCached } from './session';
 import { seriousViolations } from './axe';
 
 // M4-T7. Runs against the mock API (DATA_SOURCE=mock) or the compose stack with the seeded fixtures.
-const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
-const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 
 test.describe('Work-order detail', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
-    const res = await page.request.post('/api/auth/login', {
-      data: { email: EMAIL, password: PASSWORD },
-      headers: { origin: new URL(page.url()).origin },
-    });
-    expect(res.status()).toBe(200);
+    await signInCached(page);
   });
 
   async function openFirstOffer(page: import('@playwright/test').Page) {
@@ -83,13 +77,14 @@ test.describe('Work-order detail', () => {
     page,
     context,
     browserName,
+    baseURL,
   }) => {
-    // The session cookie is `__Host-` + Secure. Chromium and Firefox accept Secure cookies on
-    // http://localhost, WebKit does not, so a plain-http WebKit run can never sign in (the iPhone 14
-    // project needs an https base URL; recorded as an open item for the e2e harness).
+    // The session cookie is `__Host-` + Secure. WebKit refuses it on plain http, so the https
+    // front (e2e-stack/tls-proxy.mjs, playwright.stack.config.ts) is required; only a local
+    // run on the default http config lands here, and it is reported as skipped, not failed.
     test.skip(
-      browserName === 'webkit' && !page.url().startsWith('https'),
-      'WebKit refuses Secure cookies on http://localhost',
+      browserName === 'webkit' && !baseURL?.startsWith('https:'),
+      'WebKit needs an https base URL to keep the __Host- session cookie (use e2e:stack)',
     );
     await page.goto('/inbox');
     const link = page

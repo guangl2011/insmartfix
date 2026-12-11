@@ -1,0 +1,1 @@
+<testsuites><testsuite name="maestro"><testcase classname="flow" name="T-AUTH-1 login"><failure message="timeout"/></testcase></testsuite></testsuites>
