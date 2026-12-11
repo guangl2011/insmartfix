@@ -1,0 +1,22 @@
+# T-LIFE-1 (D I): each lifecycle advance is behind a confirm and moves the bar to the next step.
+# Validated by nightly CI only.
+appId: ai.insmart.fix
+name: T-LIFE-1 advance with confirm
+tags:
+  - T-LIFE-1
+---
+- runFlow: subflows/login.yaml
+- runFlow: subflows/accept-offer.yaml
+- runFlow: subflows/advance-en-route.yaml
+- assertVisible: 'Mark arrived'
+- tapOn:
+    id: 'primary-action'
+- extendedWaitUntil:
+    visible: 'Mark arrived?'
+    timeout: 10000
+- tapOn:
+    id: 'lifecycle-confirm-button'
+- extendedWaitUntil:
+    visible: 'Start completion'
+    timeout: 20000
+- takeScreenshot: T-LIFE-1-arrived

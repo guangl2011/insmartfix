@@ -1,0 +1,13 @@
+# On the detail of an accepted job: Mark en route -> confirm sheet -> confirm.
+appId: ai.insmart.fix
+---
+- tapOn:
+    id: 'primary-action'
+- extendedWaitUntil:
+    visible: 'Mark en route?'
+    timeout: 10000
+- tapOn:
+    id: 'lifecycle-confirm-button'
+- extendedWaitUntil:
+    visible: 'Marked en route'
+    timeout: 20000

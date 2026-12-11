@@ -1,0 +1,23 @@
+# T-ACCT-1 (D I): Account shows the identity; sign out confirms, clears the session, lands on Login.
+# Validated by nightly CI only.
+appId: ai.insmart.fix
+name: T-ACCT-1 account and sign out
+tags:
+  - T-ACCT-1
+---
+- runFlow: subflows/login.yaml
+- tapOn:
+    id: 'nav-account'
+- assertVisible: 'Marco Rossi'
+- tapOn:
+    id: 'account-sign-out'
+- extendedWaitUntil:
+    visible: 'Sign out?'
+    timeout: 10000
+- tapOn:
+    id: 'signout-confirm'
+- extendedWaitUntil:
+    visible:
+      id: 'login-screen'
+    timeout: 30000
+- takeScreenshot: T-ACCT-1-signed-out
