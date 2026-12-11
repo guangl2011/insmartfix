@@ -1,9 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
+import { signInCached } from './session';
 import { seriousViolations } from './axe';
 
 // M4-T9 (T-COMP-3 on web), M4-T10 (T-COMP-4, T-COMP-5, T-COMP-7, T-PHOTO-1 on web). Opens the completion form of any accepted or in-progress job and skips when none is left.
-const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
-const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 
 /** Opens the form of the first active job that is in progress; skips the test when none is. */
 async function openForm(page: Page, skip: (c: boolean, m: string) => void) {
@@ -31,12 +30,7 @@ const PNG = Buffer.from(
 
 test.describe('Completion form', () => {
   test.beforeEach(async ({ page }) => {
-    await page.goto('/login');
-    const res = await page.request.post('/api/auth/login', {
-      data: { email: EMAIL, password: PASSWORD },
-      headers: { origin: new URL(page.url()).origin },
-    });
-    expect(res.status()).toBe(200);
+    await signInCached(page);
   });
 
   test('T-COMP-3: fill the form, reload, and the draft is restored', async ({ page }) => {

@@ -26,7 +26,9 @@ test.describe('Login', () => {
     await page.getByLabel('Email').fill(EMAIL);
     await page.getByLabel('Password').fill('wrong-password');
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('alert')).toHaveText('Email or password is incorrect');
+    await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toHaveText(
+      'Email or password is incorrect',
+    );
     await expect(page.getByLabel('Email')).toHaveValue(EMAIL);
     await expect(page.getByLabel('Password')).toHaveValue('wrong-password');
     await expect(page).toHaveURL(/\/login$/);
@@ -39,7 +41,7 @@ test.describe('Login', () => {
     await page.getByLabel('Password').fill(PASSWORD);
     await page.route('**/api/auth/login', (route) => route.abort('connectionfailed'));
     await page.getByRole('button', { name: 'Sign in' }).click();
-    await expect(page.getByRole('alert')).toHaveText(
+    await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toHaveText(
       "Can't reach InsmartFix. Check your connection and try again.",
     );
     expect(await seriousViolations(page)).toEqual([]);
