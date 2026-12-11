@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { redirect } from 'next/navigation';
 import { getMe } from '@/src/data/session';
+import { QueueProvider } from '@/src/queue';
 import { AppShell, IdentityProvider, SessionError } from '@/src/shell';
 
 export const dynamic = 'force-dynamic';
@@ -12,7 +13,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   return (
     <AppShell>
       {result.kind === 'ok' ? (
-        <IdentityProvider me={result.me}>{children}</IdentityProvider>
+        <IdentityProvider me={result.me}>
+          <QueueProvider>{children}</QueueProvider>
+        </IdentityProvider>
       ) : (
         <SessionError />
       )}

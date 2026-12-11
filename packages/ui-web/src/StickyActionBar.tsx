@@ -16,6 +16,8 @@ export interface StickyActionBarProps {
   secondary?: ReactNode;
   /** Why the primary is not available right now; tied to the button with `aria-describedby`. */
   hint?: string;
+  /** Accessible name of the primary when it differs from the visible label (e.g. "Retry submit"). */
+  ariaLabel?: string;
   /** A transient row above the buttons (the Undo notice after a logged step). */
   notice?: ReactNode;
   /** Reports the bar's rendered height so a toast can sit above it. */
@@ -36,6 +38,7 @@ export function StickyActionBar({
   onPrimary,
   secondary,
   hint,
+  ariaLabel,
   notice,
   onHeight,
   className,
@@ -78,6 +81,7 @@ export function StickyActionBar({
         aria-describedby={hint ? hintId : undefined}
         variant="primary"
         data-testid="action-primary"
+        aria-label={ariaLabel}
         busy={busy}
         busyLabel={busyLabel}
         disabled={disabled || !onPrimary}

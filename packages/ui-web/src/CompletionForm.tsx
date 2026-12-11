@@ -24,6 +24,8 @@ export interface CompletionFormProps {
   onBlurField?: (field: string) => void;
   /** The failure-code picker (kept apart: it owns its own loading and error states). */
   picker: ReactNode;
+  /** The photo picker (FR-7.7), kept apart: it owns file handling. */
+  photos?: ReactNode;
   disabled?: boolean;
 }
 
@@ -84,6 +86,7 @@ export function CompletionForm({
   onChange,
   onBlurField,
   picker,
+  photos,
   disabled,
 }: CompletionFormProps) {
   const L = COMPLETION_LIMITS;
@@ -271,6 +274,8 @@ export function CompletionForm({
             />
           )}
         </Field>
+
+        {photos}
 
         <Field
           name="technician_id"
