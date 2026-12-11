@@ -6,8 +6,8 @@ import { detailCachePrefix } from '../jobs';
 import { getDraftStore, resetDraftStoreForTests } from '../completion';
 import { IdentityProvider, ShellProvider, type ShellPorts } from '../shell';
 import { ACCOUNT_COPY, AccountView } from './AccountView';
-import { SessionMarker, SessionSweep } from './SessionMarker';
-import { SESSION_KEY, wipeUserData } from './wipe';
+import { PendingWipe, SessionMarker } from './SessionMarker';
+import { SESSION_KEY, WIPE_PENDING_KEY, wipeUserData } from './wipe';
 
 const replace = vi.fn();
 const refresh = vi.fn();
@@ -213,7 +213,7 @@ describe('T-ACCT-1 + T-AUTH-13: sign out (FR-8.1, D11)', () => {
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/login?notice=not-revoked'));
   });
 
-  it('a failed wipe is reported and keeps the marker so /login retries it', async () => {
+  it('a failed wipe is reported, remembered, and retried when /login opens', async () => {
     ls.setItem(SESSION_KEY, 'u1');
     resetDraftStoreForTests({
       listUnsent: async () => [],
@@ -225,6 +225,14 @@ describe('T-ACCT-1 + T-AUTH-13: sign out (FR-8.1, D11)', () => {
     await user.click(await screen.findByTestId('signout-confirm'));
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/login?notice=wipe-failed'));
     expect(ls.getItem(SESSION_KEY)).toBe('u1');
+    expect(ls.getItem(WIPE_PENDING_KEY)).toBe('u1');
+    // /login finishes it (storage is healthy again): nothing of u1 remains, u10 is untouched.
+    seed();
+    resetDraftStoreForTests(null);
+    render(<PendingWipe />);
+    await waitFor(() => expect(ls.getItem(WIPE_PENDING_KEY)).toBeNull());
+    expect(keysFor('u1')).toEqual([]);
+    expect(keysFor('u10')).toHaveLength(3);
   });
 
   it('drops a pending autosave so it cannot be written back after the wipe', async () => {
@@ -296,7 +304,7 @@ describe('wipeUserData (FR-8.1)', () => {
   });
 });
 
-describe('T-AUTH-13: session expiry wipes too (FR-8.1)', () => {
+describe("T-AUTH-13: session expiry KEEPS the same user's work; a different user wipes it (FR-8.1, FR-7.2)", () => {
   it('a signed-in session leaves a marker for the signed-in user', async () => {
     render(
       <IdentityProvider me={ME}>
@@ -306,7 +314,36 @@ describe('T-AUTH-13: session expiry wipes too (FR-8.1)', () => {
     await waitFor(() => expect(ls.getItem(SESSION_KEY)).toBe('u1'));
   });
 
-  it('a different user signing in on this browser wipes the previous user first', async () => {
+  it('expiry: /login opens with a dead session and touches nothing, no request is made', async () => {
+    seed();
+    ls.setItem(SESSION_KEY, 'u1');
+    const fetchImpl = vi.fn();
+    vi.stubGlobal('fetch', fetchImpl);
+    try {
+      render(<PendingWipe />);
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(keysFor('u1')).toHaveLength(5);
+    expect(ls.getItem(SESSION_KEY)).toBe('u1');
+  });
+
+  it('the SAME user signing in again resumes: drafts, cached packets and the queue are all still there', async () => {
+    seed();
+    ls.setItem(SESSION_KEY, 'u1');
+    render(
+      <IdentityProvider me={ME}>
+        <SessionMarker />
+      </IdentityProvider>,
+    );
+    await waitFor(() => expect(ls.getItem(SESSION_KEY)).toBe('u1'));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(keysFor('u1')).toHaveLength(5);
+  });
+
+  it('a DIFFERENT user signing in wipes the previous user first: no draft, ifx:wo or queue key remains', async () => {
     seed();
     ls.setItem(SESSION_KEY, 'u1');
     render(
@@ -316,59 +353,14 @@ describe('T-AUTH-13: session expiry wipes too (FR-8.1)', () => {
     );
     await waitFor(() => expect(ls.getItem(SESSION_KEY)).toBe('u10'));
     expect(keysFor('u1')).toEqual([]);
+    expect(Object.keys(ls).filter((k) => /^(draft:u1:|ifx:wo:u1:|queue:u1(:|$))/.test(k))).toEqual([]);
     expect(keysFor('u10')).toHaveLength(3);
   });
 
-  it('reaching /login with a dead session (401) wipes the previous user: no draft:<uid>:* or ifx:wo:<uid>:* remain', async () => {
+  it('no pending wipe: nothing to do', async () => {
     seed();
-    ls.setItem(SESSION_KEY, 'u1');
-    const fetchImpl = vi.fn(async () => new Response('{}', { status: 401 }));
-    render(<SessionSweep api={{ origin: ORIGIN, fetchImpl }} />);
-    await waitFor(() => expect(ls.getItem(SESSION_KEY)).toBeNull());
-    expect(keysFor('u1')).toEqual([]);
-    expect(Object.keys(ls).filter((k) => /^(draft:u1:|ifx:wo:u1:)/.test(k))).toEqual([]);
-    expect(keysFor('u10')).toHaveLength(3);
-  });
-
-  it('a still-valid session visiting /login keeps its data', async () => {
-    seed();
-    ls.setItem(SESSION_KEY, 'u1');
-    const fetchImpl = vi.fn(async () => Response.json({ user_id: 'u1' }));
-    render(<SessionSweep api={{ origin: ORIGIN, fetchImpl }} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
+    render(<PendingWipe />);
+    await new Promise((r) => setTimeout(r, 30));
     expect(keysFor('u1')).toHaveLength(5);
-    expect(ls.getItem(SESSION_KEY)).toBe('u1');
-  });
-
-  it('offline or a server error is not proof of expiry: keeps the data and the marker', async () => {
-    seed();
-    ls.setItem(SESSION_KEY, 'u1');
-    const fetchImpl = vi.fn(async () => {
-      throw new TypeError('network');
-    });
-    render(<SessionSweep api={{ origin: ORIGIN, fetchImpl }} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
-    expect(keysFor('u1')).toHaveLength(5);
-    expect(ls.getItem(SESSION_KEY)).toBe('u1');
-  });
-
-  it('a sign-in that lands while the check is in flight is never swept', async () => {
-    seed();
-    ls.setItem(SESSION_KEY, 'u1');
-    let answer!: (r: Response) => void;
-    const fetchImpl = vi.fn(() => new Promise<Response>((r) => (answer = r)));
-    render(<SessionSweep api={{ origin: ORIGIN, fetchImpl }} />);
-    await waitFor(() => expect(fetchImpl).toHaveBeenCalled());
-    ls.setItem(SESSION_KEY, 'u10'); // another account signed in meanwhile
-    answer(new Response('{}', { status: 401 }));
-    await new Promise((r) => setTimeout(r, 50));
-    expect(keysFor('u1')).toHaveLength(5);
-    expect(ls.getItem(SESSION_KEY)).toBe('u10');
-  });
-
-  it('no marker: nothing to sweep and no request is made', () => {
-    const fetchImpl = vi.fn();
-    render(<SessionSweep api={{ origin: ORIGIN, fetchImpl }} />);
-    expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
