@@ -1,0 +1,23 @@
+# T-COMP-3 (D I): a completion draft survives backgrounding and a process kill.
+# Validated by nightly CI only (needs an emulator / simulator); not run in the authoring sandbox.
+appId: ai.insmart.fix
+name: T-COMP-3 draft survives a kill
+tags:
+  - T-COMP-3
+  - resilience
+---
+- runFlow: subflows/login.yaml
+- runFlow: subflows/open-completion.yaml
+- tapOn:
+    id: 'notes'
+- inputText: 'Replaced contactor, checked phase balance'
+- hideKeyboard
+- tapOn: 'Yes, matched'
+# Background, then kill the process.
+- stopApp
+# Cold relaunch without clearing state: the session is still in the keychain.
+- launchApp
+- runFlow: subflows/open-completion.yaml
+- assertVisible: 'Replaced contactor, checked phase balance'
+- assertVisible: 'Restored your draft.'
+- takeScreenshot: T-COMP-3-restored

@@ -1,0 +1,14 @@
+# From the inbox: open the active job "Unit short-cycling" (arrived) and its completion form.
+appId: ai.insmart.fix
+---
+- extendedWaitUntil:
+    visible: 'Unit short-cycling'
+    timeout: 30000
+- tapOn: 'Unit short-cycling'
+- extendedWaitUntil:
+    visible: 'Start completion'
+    timeout: 20000
+- tapOn: 'Start completion'
+- extendedWaitUntil:
+    visible: 'Complete job'
+    timeout: 20000
