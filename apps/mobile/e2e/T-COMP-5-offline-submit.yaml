@@ -1,0 +1,22 @@
+# T-COMP-5 (D I): submitted offline -> queued banner -> reconnect -> sent once.
+# Airplane mode toggling is Android-only in Maestro. Validated by nightly CI only.
+appId: ai.insmart.fix
+name: T-COMP-5 offline submit flushes on reconnect
+tags:
+  - T-COMP-5
+  - resilience
+  - android-only
+---
+- runFlow: subflows/login.yaml
+- runFlow: subflows/open-completion.yaml
+- runFlow: subflows/fill-completion.yaml
+- setAirplaneMode: enabled
+- tapOn: 'Submit'
+- extendedWaitUntil:
+    visible: "Saved. We'll send it when you're back online."
+    timeout: 20000
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    visible: 'Logged. This updates'
+    timeout: 60000
+- takeScreenshot: T-COMP-5-flushed

@@ -1,0 +1,23 @@
+# T-INBOX-8 / T-INBOX-4 (D I): offline shows the banner with the last list kept; reconnect clears it
+# and the inbox self-heals. Airplane mode is Android-only. Validated by nightly CI only.
+appId: ai.insmart.fix
+name: T-INBOX-8 offline banner and self-heal
+tags:
+  - T-INBOX-8
+  - resilience
+  - android-only
+---
+- runFlow: subflows/login.yaml
+- assertVisible: 'Unit short-cycling'
+- setAirplaneMode: enabled
+- extendedWaitUntil:
+    visible: "You're offline — showing your last update"
+    timeout: 20000
+# The last known list stays on screen.
+- assertVisible: 'Unit short-cycling'
+- setAirplaneMode: disabled
+- extendedWaitUntil:
+    notVisible: "You're offline — showing your last update"
+    timeout: 30000
+- assertVisible: 'Unit short-cycling'
+- takeScreenshot: T-INBOX-8-recovered

@@ -1,0 +1,10 @@
+# Fills the required completion fields (predicted code confirmed, matched, 1.5 h).
+appId: ai.insmart.fix
+---
+- tapOn:
+    id: 'failure-code-COMP-CONTACTOR'
+- tapOn: 'Yes, matched'
+- tapOn:
+    id: 'labor-hours'
+- inputText: '1.5'
+- hideKeyboard
