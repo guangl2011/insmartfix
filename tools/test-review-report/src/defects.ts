@@ -20,7 +20,11 @@ export const SEVERITIES: Severity[] = ['P0', 'P1', 'P2', 'P3', 'unlabeled'];
 
 /** Open `bug` issues from `gh api .../issues` JSON (a list, or pages concatenated as lists). */
 export function parseDefects(json: string): Defect[] {
-  const data: unknown = JSON.parse(json);
+  // `gh api --paginate` prints one array per page back to back (`[..][..]`); `--slurp` wraps them.
+  const pages = json.trim().replace(/\]\s*\[/g, '],[');
+  const data: unknown = JSON.parse(
+    pages.startsWith('[') && pages.includes('],[') ? `[${pages}]` : pages,
+  );
   const issues = (Array.isArray(data) ? data.flat() : []) as Issue[];
   const out: Defect[] = [];
   for (const i of issues) {

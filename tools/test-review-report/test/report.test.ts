@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -20,6 +20,7 @@ const dirs = [
   'maestro-ios',
   'mystery',
 ].map((d) => join(RES, d));
+const opts = { root: REPO, spec: 'docs/specs/SPEC.md', testPlan: 'docs/testing/TEST_PLAN.md' };
 const rowsFor = (d: string[]) => buildRows(plan(), collect(d).results);
 const cell = (rows: ReturnType<typeof rowsFor>, id: string) =>
   rows.find((r) => r.test.id === id)!.cells;
@@ -33,6 +34,7 @@ describe('TEST_PLAN §6 parsing', () => {
       'T-AUTH-13',
       'T-AUTH-15',
       'T-COMP-3',
+      'T-CORE-1',
       'T-GHOST-1',
     ]);
     expect(cases[0]).toMatchObject({ reqs: ['FR-1.1'], platforms: ['A', 'W', 'D', 'I'] });
@@ -51,6 +53,7 @@ describe('result collection', () => {
     expect(platformOf('test-results-api/j.xml')).toBe('A');
     expect(platformOf('mystery/j.xml')).toBeNull();
     expect(platformOf('radios/j.xml')).toBeNull();
+    expect(platformOf('test-results-js/packages/core/j.xml')).toBe('C');
   });
   it('parses Playwright JSON incl. nested suites and retries, rejects other JSON', () => {
     const r = parsePlaywrightJson(
@@ -68,14 +71,65 @@ describe('result collection', () => {
   });
 });
 
+describe('review fixes', () => {
+  it('a core-only case is a real cell that stays not run, and an unreadable platform cell is an error', () => {
+    const rows = rowsFor([]);
+    expect(rows.find((r) => r.test.id === 'T-CORE-1')!.cells.C).toBe('not run');
+    expect(() => parseTestPlan('## 6 x\n| T-X-1 | c | 1.1 | cloud |\n')).toThrow(/Platforms cell/);
+  });
+  it('a case with zero cells never makes a requirement covered', () => {
+    const none = { A: 'n/a', W: 'n/a', D: 'n/a', I: 'n/a', C: 'n/a' } as const;
+    const row = {
+      test: { id: 'T-X-1', title: '', reqs: ['FR-1.1'], platforms: [] },
+      cells: none,
+      stray: 0,
+    };
+    expect(coverage('- **FR-1.1** x', [row])[0]!.status).toBe('not run');
+  });
+  it('keeps the platform when a single result file is passed', () => {
+    expect(collect([join(RES, 'maestro-ios/maestro.xml')]).results[0]!.platform).toBe('I');
+  });
+  it('reads concatenated paginated pages', () => {
+    const page = (n: number) =>
+      JSON.stringify([
+        { number: n, title: 'b', html_url: 'u', state: 'open', labels: ['bug', 'P2'] },
+      ]);
+    expect(parseDefects(`${page(1)}\n${page(2)}`).map((x) => x.number)).toEqual([1, 2]);
+  });
+  it('escapes untrusted issue titles', () => {
+    const md = generate({ ...opts, resultsDirs: [], defectsFile: join(FX, 'evil.json') });
+    expect(md).toContain('\\[x\\] \\# h');
+    expect(md).not.toMatch(/^# h/m);
+  });
+  it('survives a JSON null file and rejects unknown flags', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rr-null-'));
+    writeFileSync(join(dir, 'null.json'), 'null');
+    expect(() => collect([dir])).not.toThrow();
+    expect(main(['--results=x'], {})).toBe(2);
+    expect(main(['--results'], {})).toBe(2);
+  });
+});
+
 describe('matrix', () => {
   const rows = rowsFor(dirs);
   it('computes each platform cell; failure beats pass; unattributed counts nowhere', () => {
-    expect(cell(rows, 'T-AUTH-1')).toEqual({ A: 'passed', W: 'passed', D: 'passed', I: 'failed' });
+    expect(cell(rows, 'T-AUTH-1')).toEqual({
+      A: 'passed',
+      W: 'passed',
+      D: 'passed',
+      I: 'failed',
+      C: 'n/a',
+    });
     expect(cell(rows, 'T-AUTH-6').A).toBe('failed');
     expect(cell(rows, 'T-AUTH-13')).toMatchObject({ A: 'not run', W: 'skipped' });
     expect(cell(rows, 'T-AUTH-15').A).toBe('skipped');
-    expect(cell(rows, 'T-COMP-3')).toEqual({ A: 'n/a', W: 'passed', D: 'passed', I: 'not run' });
+    expect(cell(rows, 'T-COMP-3')).toEqual({
+      A: 'n/a',
+      W: 'passed',
+      D: 'passed',
+      I: 'not run',
+      C: 'n/a',
+    });
   });
   it('never invents a result: no results means every applicable cell is not run', () => {
     const t = totals(rowsFor([]));
@@ -110,8 +164,6 @@ describe('defects', () => {
   });
 });
 
-const opts = { root: REPO, spec: 'docs/specs/SPEC.md', testPlan: 'docs/testing/TEST_PLAN.md' };
-
 describe('report', () => {
   it('with no results shows not run everywhere and says defects were not collected', () => {
     const md = generate({ ...opts, resultsDirs: [] });
@@ -119,7 +171,7 @@ describe('report', () => {
     expect(md).toContain('**not run**');
     expect(md).toContain('none given: every cell below is "not run"');
     expect(md).toContain('This is not a statement that there are none.');
-    expect(md).toContain('| **All** | 12 | 0 | 0 | 0 | 12 | 0.0% |');
+    expect(md).toContain('| **All** | 13 | 0 | 0 | 0 | 13 | 0.0% |');
   });
   it('renders the sample set with failures, gaps, warnings and defects', () => {
     const md = generate({ ...opts, resultsDirs: dirs, defectsFile: join(FX, 'issues.json') });

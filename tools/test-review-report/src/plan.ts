@@ -1,5 +1,6 @@
-export type Platform = 'A' | 'W' | 'D' | 'I';
-export const PLATFORMS: readonly Platform[] = ['A', 'W', 'D', 'I'];
+/** A=API, W=web, D=Android, I=iOS, C=packages/core unit tests. */
+export type Platform = 'A' | 'W' | 'D' | 'I' | 'C';
+export const PLATFORMS: readonly Platform[] = ['A', 'W', 'D', 'I', 'C'];
 
 export interface TestCase {
   id: string;
@@ -37,7 +38,11 @@ export function parseTestPlan(md: string): TestCase[] {
     const m = ROW.exec(line);
     if (!m || seen.has(m[1]!)) continue;
     seen.add(m[1]!);
-    const platforms = (m[4]!.replace(/\*[^*]*\*/g, '').match(/\b[AWDI]\b/g) ?? []) as Platform[];
+    const cell = m[4]!.replace(/\*[^*]*\*/g, '');
+    const platforms: Platform[] = ((cell.match(/\b[AWDI]\b/g) ?? []) as Platform[]).concat(
+      /\bcore\b/.test(cell) ? (['C'] as Platform[]) : [],
+    ) as Platform[];
+    if (!platforms.length) throw new Error(`${m[1]}: cannot read the Platforms cell "${m[4]}"`);
     out.push({
       id: m[1]!,
       title: m[2]!.replace(/\*\*/g, '').trim(),

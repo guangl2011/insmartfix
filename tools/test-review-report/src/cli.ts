@@ -38,6 +38,26 @@ export function generate(o: Options): string {
   });
 }
 
+const FLAGS = new Set([
+  '--root',
+  '--spec',
+  '--test-plan',
+  '--results',
+  '--defects',
+  '--fetch-run',
+  '--repo',
+  '--out',
+  '--download-dir',
+]);
+
+function checkArgs(argv: string[]) {
+  for (let i = 0; i < argv.length; i += 2) {
+    if (!FLAGS.has(argv[i]!)) throw new Error(`unknown argument: ${argv[i]}`);
+    if (argv[i + 1] === undefined || argv[i + 1]!.startsWith('--'))
+      throw new Error(`${argv[i]} needs a value`);
+  }
+}
+
 function all(argv: string[], flag: string): string[] {
   return argv.flatMap((a, i) => (argv[i - 1] === flag && a ? [a] : []));
 }
@@ -46,12 +66,13 @@ function all(argv: string[], flag: string): string[] {
 export function main(argv: string[], env: Record<string, string | undefined>): number {
   const get = (flag: string) => all(argv, flag)[0];
   try {
+    checkArgs(argv);
     const dirs = all(argv, '--results');
     const repo = get('--repo') ?? env.GITHUB_REPOSITORY;
     const runs = all(argv, '--fetch-run');
     if (runs.length) {
       if (!repo) throw new Error('--fetch-run needs --repo or GITHUB_REPOSITORY');
-      const into = mkdtempSync(join(tmpdir(), 'review-report-'));
+      const into = get('--download-dir') ?? mkdtempSync(join(tmpdir(), 'review-report-'));
       for (const run of runs) dirs.push(...fetchRun(repo, run, into));
     }
     const md = generate({

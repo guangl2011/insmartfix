@@ -22,6 +22,12 @@ const mark: Record<string, string> = {
   'not run': '**not run**',
   'n/a': '—',
 };
+/** One line, no Markdown/HTML control characters: titles are untrusted. */
+const mdText = (s: string) =>
+  s
+    .replace(/\s+/g, ' ')
+    .replace(/[\\`*_[\]<>|#]/g, '\\$&')
+    .trim();
 const pct = (n: number, d: number) => (d ? `${((100 * n) / d).toFixed(1)}%` : 'n/a');
 
 export function renderReport(r: ReportInput): string {
@@ -61,8 +67,8 @@ export function renderReport(r: ReportInput): string {
     '',
   );
   L.push('## Traceability: FR → T-case → result', '');
-  L.push('Platforms: A=API, W=web, D=Android, I=iOS.', '');
-  L.push('| FR | T-ID | Case | A | W | D | I |', '|---|---|---|---|---|---|---|');
+  L.push('Platforms: A=API, W=web, D=Android, I=iOS, C=packages/core unit.', '');
+  L.push('| FR | T-ID | Case | A | W | D | I | C |', '|---|---|---|---|---|---|---|---|');
   const byReq = new Map<string, Row[]>();
   for (const row of r.rows)
     for (const q of row.test.reqs.length ? row.test.reqs : ['(no FR)'])
@@ -121,7 +127,7 @@ export function renderReport(r: ReportInput): string {
     L.push('');
     L.push(
       ...(r.defects.length
-        ? r.defects.map((d) => `- ${d.severity} [#${d.number}](${d.url}) ${d.title}`)
+        ? r.defects.map((d) => `- ${d.severity} [#${d.number}](${d.url}) ${mdText(d.title)}`)
         : ['No open `bug` issues.']),
     );
   }

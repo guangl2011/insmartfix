@@ -15,6 +15,7 @@ export interface Result {
 export function platformOf(path: string): Platform | null {
   const p = path.toLowerCase().replace(/\\/g, '/');
   if (/android/.test(p)) return 'D';
+  if (/(^|[^a-z])core([^a-z]|$)/.test(p)) return 'C';
   if (/(^|[^a-z])ios([^a-z]|$)/.test(p)) return 'I';
   if (/playwright|(^|[^a-z])web([^a-z]|$)|vitest|(^|[^a-z])e2e([^a-z]|$)/.test(p)) return 'W';
   if (/(^|[^a-z])(api|pytest)([^a-z]|$)/.test(p)) return 'A';
@@ -33,13 +34,14 @@ interface PwSuite {
 
 /** Playwright `--reporter=json`. Returns null for any other JSON. */
 export function parsePlaywrightJson(json: string, file: string) {
-  let data: { suites?: unknown };
+  let data: { suites?: unknown } | null;
   try {
-    data = JSON.parse(json) as { suites?: unknown };
+    data = JSON.parse(json) as { suites?: unknown } | null;
   } catch {
     return null;
   }
-  if (!Array.isArray(data.suites) || 'testResults' in data) return null;
+  if (!data || typeof data !== 'object' || !Array.isArray(data.suites) || 'testResults' in data)
+    return null;
   const out: { name: string; status: Status; file: string }[] = [];
   const walk = (s: PwSuite, trail: string[]) => {
     const here = s.title ? [...trail, s.title] : trail;
@@ -84,14 +86,21 @@ export function collect(dirs: string[]): Collected {
     let found = 0;
     for (const file of filesIn(dir)) {
       const text = readFileSync(file, 'utf8');
-      const parsed = file.endsWith('.xml')
-        ? parseJUnit(text, file)
-        : file.endsWith('.json')
-          ? (parseJestJson(text, file) ?? parsePlaywrightJson(text, file) ?? [])
-          : [];
+      let parsed: { name: string; status: Status; file: string }[] = [];
+      try {
+        parsed = file.endsWith('.xml')
+          ? parseJUnit(text, file)
+          : file.endsWith('.json')
+            ? (parseJestJson(text, file) ?? parsePlaywrightJson(text, file) ?? [])
+            : [];
+      } catch {
+        // a malformed stray file (e.g. JSON `null`) is skipped, not fatal
+      }
       if (!parsed.length) continue;
       found++;
-      const platform = platformOf(relative(dirname(dir), file));
+      // Keep the artifact directory's own name in the path; for a single file, its parent's.
+      const base = statSync(dir).isFile() ? dirname(dirname(dir)) : dirname(dir);
+      const platform = platformOf(relative(base, file));
       if (!platform) out.unattributed.push(file);
       for (const r of parsed) out.results.push({ ...r, platform });
     }

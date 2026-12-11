@@ -83,7 +83,7 @@ export function coverage(spec: string, rows: Row[]): Coverage[] {
         ? 'no test'
         : t.failed
           ? 'failing'
-          : t.passed === t.cells
+          : t.cells > 0 && t.passed === t.cells
             ? 'covered'
             : t.passed
               ? 'partial'
