@@ -45,6 +45,11 @@ const engines: Project[] = [
   },
 ];
 
+const VISUAL = '**/visual/**';
+function ignored() {
+  return phase === 'mutating' ? [READ, VISUAL] : [VISUAL];
+}
+
 export default {
   ...base,
   // A shared stack has a handful of offers (TEST_PLAN §5): one worker keeps the specs from racing
@@ -66,7 +71,12 @@ export default {
     ignoreHTTPSErrors: local,
   },
   testMatch: phase === 'read' ? READ : '**/*.spec.ts',
-  testIgnore: phase === 'mutating' ? READ : undefined,
-  projects: [...(base.projects ?? []), ...(process.env.E2E_ENGINES === 'all' ? engines : [])],
+  testIgnore: ignored(),
+  // The visual baselines (M6-T3) are mock-API pixels: never run them against a live stack. A
+  // project-level testIgnore replaces the top-level one, so each project repeats the full list.
+  projects: [
+    ...(base.projects ?? []).filter((p) => !p.name?.startsWith('visual-')),
+    ...(process.env.E2E_ENGINES === 'all' ? engines : []),
+  ].map((p) => ({ ...p, testIgnore: ignored() })),
   webServer: undefined,
 };
