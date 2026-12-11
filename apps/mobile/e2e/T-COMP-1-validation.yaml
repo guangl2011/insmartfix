@@ -1,0 +1,15 @@
+# T-COMP-1 (D I): an empty submit names the required fields (shared core copy).
+# Validated by nightly CI only.
+appId: ai.insmart.fix
+name: T-COMP-1 required-field validation
+tags:
+  - T-COMP-1
+---
+- runFlow: subflows/login.yaml
+- runFlow: subflows/open-completion.yaml
+- tapOn:
+    id: 'primary-action'
+- assertVisible: 'Choose the failure code you found.'
+- assertVisible: 'Say whether the fault matched the brief.'
+- assertVisible: 'Enter labor hours.'
+- takeScreenshot: T-COMP-1-errors

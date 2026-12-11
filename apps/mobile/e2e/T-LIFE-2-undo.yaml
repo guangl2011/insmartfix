@@ -1,0 +1,17 @@
+# T-LIFE-2 (D I): Undo right after an advance appends a correction and reverts the stage.
+# Validated by nightly CI only.
+appId: ai.insmart.fix
+name: T-LIFE-2 undo within 10 s
+tags:
+  - T-LIFE-2
+---
+- runFlow: subflows/login.yaml
+- runFlow: subflows/accept-offer.yaml
+- runFlow: subflows/advance-en-route.yaml
+- tapOn:
+    id: 'undo-button'
+- extendedWaitUntil:
+    notVisible: 'Marked en route'
+    timeout: 20000
+- assertVisible: 'Mark en route'
+- takeScreenshot: T-LIFE-2-undone

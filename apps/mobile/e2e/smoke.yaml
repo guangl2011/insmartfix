@@ -1,0 +1,35 @@
+# Smoke suite (LAUNCH_PLAN §3): login -> inbox -> open WO -> accept -> arrive -> complete.
+# Tagged `smoke`: run it against any ring with `maestro test apps/mobile/e2e/smoke.yaml
+# -e EMAIL=... -e PASSWORD=...`. The job names below are the seeded smoke data (TEST_PLAN §5).
+# Validated by nightly CI only.
+appId: ai.insmart.fix
+name: Smoke login to complete
+tags:
+  - smoke
+---
+- runFlow: subflows/login.yaml
+- extendedWaitUntil:
+    visible:
+      id: 'inbox-screen'
+    timeout: 30000
+- runFlow: subflows/accept-offer.yaml
+- runFlow: subflows/advance-en-route.yaml
+- tapOn:
+    id: 'primary-action'
+- tapOn:
+    id: 'lifecycle-confirm-button'
+- extendedWaitUntil:
+    visible: 'Start completion'
+    timeout: 20000
+- tapOn:
+    id: 'primary-action'
+- extendedWaitUntil:
+    visible: 'Complete job'
+    timeout: 20000
+- runFlow: subflows/fill-completion.yaml
+- tapOn:
+    id: 'primary-action'
+- extendedWaitUntil:
+    visible: 'Logged. This updates'
+    timeout: 30000
+- takeScreenshot: smoke-complete

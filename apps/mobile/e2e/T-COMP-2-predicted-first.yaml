@@ -1,0 +1,13 @@
+# T-COMP-2 (D I): the engine's predicted code is offered first as "Confirm: ...".
+# Validated by nightly CI only.
+appId: ai.insmart.fix
+name: T-COMP-2 predicted code first
+tags:
+  - T-COMP-2
+---
+- runFlow: subflows/login.yaml
+- runFlow: subflows/open-completion.yaml
+- assertVisible: 'Confirm: Compressor contactor failed'
+- tapOn:
+    id: 'failure-code-COMP-CONTACTOR'
+- assertVisible: 'Selected: .*Compressor contactor failed'
