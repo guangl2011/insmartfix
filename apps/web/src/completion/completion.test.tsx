@@ -1,3 +1,4 @@
+import { Fragment, StrictMode } from 'react';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createServerClock, type ClockPort } from '@insmartfix/core';
@@ -44,6 +45,7 @@ function setup(
     codes?: () => Response | Promise<Response>;
     online?: boolean;
     d?: WorkOrderDetail;
+    strict?: boolean;
   } = {},
 ) {
   let online = opts.online ?? true;
@@ -73,15 +75,18 @@ function setup(
       Response.json({ server_time: new Date(NOW).toISOString(), failure_codes: CODES })
     );
   };
+  const Wrap = opts.strict ? StrictMode : Fragment;
   const view = render(
-    <ShellProvider ports={ports}>
-      <IdentityProvider me={ME}>
-        <CompletionScreen
-          detail={opts.d ?? detail()}
-          api={{ origin: 'http://app.test', fetchImpl }}
-        />
-      </IdentityProvider>
-    </ShellProvider>,
+    <Wrap>
+      <ShellProvider ports={ports}>
+        <IdentityProvider me={ME}>
+          <CompletionScreen
+            detail={opts.d ?? detail()}
+            api={{ origin: 'http://app.test', fetchImpl }}
+          />
+        </IdentityProvider>
+      </ShellProvider>
+    </Wrap>,
   );
   return {
     view,
@@ -282,6 +287,13 @@ describe('failure-code list: loading, error, reconnect (FR-7.1)', () => {
   it('keeps the last list when a later reload fails, and works from the device copy at the start', async () => {
     window.localStorage.setItem('ifx:codes:RTU', JSON.stringify(CODES));
     setup({ codes: () => Promise.reject(new TypeError('offline')) });
+    expect(await screen.findByTestId('failure-code-RTU-FAN')).toBeInTheDocument();
+    expect(screen.queryByTestId('failure-code-error')).not.toBeInTheDocument();
+  });
+
+  it('under StrictMode (mount, cleanup, mount) the device copy still shows when the fetch fails', async () => {
+    window.localStorage.setItem('ifx:codes:RTU', JSON.stringify(CODES));
+    setup({ strict: true, codes: () => Promise.reject(new TypeError('offline')) });
     expect(await screen.findByTestId('failure-code-RTU-FAN')).toBeInTheDocument();
     expect(screen.queryByTestId('failure-code-error')).not.toBeInTheDocument();
   });

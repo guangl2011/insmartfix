@@ -47,6 +47,7 @@ export function useFailureCodes(
   const [status, setStatus] = useState<FailureCodesStatus>('loading');
   const [attempt, setAttempt] = useState(0);
   const have = useRef(false);
+  const haveFor = useRef(subtype);
   const unauthorized = useRef(deps.onUnauthorized);
   const { origin, fetchImpl } = deps;
 
@@ -56,10 +57,20 @@ export function useFailureCodes(
 
   useEffect(() => {
     let live = true;
+    if (haveFor.current !== subtype) {
+      haveFor.current = subtype;
+      have.current = false;
+    }
     const cached = readCache(subtype);
     if (cached && !have.current) {
-      have.current = true;
-      queueMicrotask(() => live && (setCodes(cached), setStatus('ready')));
+      // Mark the list as held only when it is actually applied, so a cleanup before the
+      // microtask runs (StrictMode) cannot leave the picker on its skeleton.
+      queueMicrotask(() => {
+        if (!live) return;
+        have.current = true;
+        setCodes(cached);
+        setStatus('ready');
+      });
     }
     const api = createBrowserApi({ origin, fetchImpl });
     void (async () => {
