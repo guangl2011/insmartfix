@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { signInCached } from './session';
+import { activeJobLinks, signInCached } from './session';
 import { seriousViolations } from './axe';
 
 // M4-T9 (T-COMP-3 on web), M4-T10 (T-COMP-4, T-COMP-5, T-COMP-7, T-PHOTO-1 on web). Opens the completion form of any accepted or in-progress job and skips when none is left.
@@ -7,7 +7,7 @@ import { seriousViolations } from './axe';
 /** Opens the form of the first active job that is in progress; skips the test when none is. */
 async function openForm(page: Page, skip: (c: boolean, m: string) => void) {
   await page.goto('/inbox');
-  const active = page.getByRole('region', { name: /Active/ }).getByRole('link');
+  const active = await activeJobLinks(page);
   skip((await active.count()) === 0, 'no active job in this run');
   const href = await active.first().getAttribute('href');
   await page.goto(`${href}/complete`);
@@ -16,7 +16,9 @@ async function openForm(page: Page, skip: (c: boolean, m: string) => void) {
 }
 
 async function fillValid(page: Page) {
-  await page.getByRole('radio').first().click(); // a failure code (the predicted one is first)
+  // A failure code (the predicted one is first). Scoped to the code list: while the catalog loads,
+  // the first radio on the page is the "matched" one, and a click on it picks no code.
+  await page.getByRole('radiogroup', { name: 'Failure code' }).getByRole('radio').first().click();
   await page.getByTestId('matched-yes').click();
   await page.getByTestId('labor-hours').fill('1.5');
   await page.getByTestId('notes').fill(`e2e ${Date.now()}`);
@@ -35,7 +37,7 @@ test.describe('Completion form', () => {
 
   test('T-COMP-3: fill the form, reload, and the draft is restored', async ({ page }) => {
     await page.goto('/inbox');
-    const active = page.getByRole('region', { name: /Active/ }).getByRole('link');
+    const active = await activeJobLinks(page);
     test.skip((await active.count()) === 0, 'no active job in this run');
     const href = await active.first().getAttribute('href');
     await page.goto(`${href}/complete`);

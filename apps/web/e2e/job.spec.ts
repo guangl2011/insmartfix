@@ -11,10 +11,14 @@ test.describe('Work-order detail', () => {
 
   async function openFirstOffer(page: import('@playwright/test').Page) {
     await page.goto('/inbox');
+    // The soonest offer WITH a packet ("Likely:" teaser): the seed's 45 s offer lapses within a
+    // minute, after which the soonest one is AHU-NEW-01, which has no packet by design (FR-3.4).
     const link = page
       .getByRole('region', { name: /Offers/ })
-      .getByRole('link')
-      .first();
+      .getByRole('article')
+      .filter({ hasText: 'Likely:' })
+      .first()
+      .getByRole('link');
     await link.click();
     await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);
   }
