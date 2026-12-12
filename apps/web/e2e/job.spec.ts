@@ -9,12 +9,16 @@ test.describe('Work-order detail', () => {
     await signInCached(page);
   });
 
-  async function openFirstOffer(page: import('@playwright/test').Page) {
+  /**
+   * Opens the soonest job WITH a packet ("Likely:" teaser). The seed's 45 s offer lapses within a
+   * minute, after which the soonest offer is AHU-NEW-01, which has no packet by design (FR-3.4).
+   * `offerOnly: false` also takes an active job when no offer with a packet is left (the spec
+   * before it accepted it): the seeded active jobs are RTU-04 too.
+   */
+  async function openFirstOffer(page: import('@playwright/test').Page, offerOnly = true) {
     await page.goto('/inbox');
-    // The soonest offer WITH a packet ("Likely:" teaser): the seed's 45 s offer lapses within a
-    // minute, after which the soonest one is AHU-NEW-01, which has no packet by design (FR-3.4).
-    const link = page
-      .getByRole('region', { name: /Offers/ })
+    const scope = offerOnly ? page.getByRole('region', { name: /Offers/ }) : page.locator('main');
+    const link = scope
       .getByRole('article')
       .filter({ hasText: 'Likely:' })
       .first()
@@ -67,7 +71,7 @@ test.describe('Work-order detail', () => {
     page,
     context,
   }) => {
-    await openFirstOffer(page);
+    await openFirstOffer(page, false);
     await context.setOffline(true);
     await expect(page.getByTestId('offline-banner')).toContainText("You're offline");
     await expect(page.getByTestId('decision-summary')).toBeVisible();
