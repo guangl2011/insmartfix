@@ -134,7 +134,7 @@ test.describe('Completion resilience @resilience', () => {
       .setInputFiles({ name: 'offline.png', mimeType: 'image/png', buffer: PNG });
     // A refused photo shows its reason in `photo-error`: say so instead of timing out on the tile.
     await expect(page.getByTestId('photo-0').or(page.getByTestId('photo-error'))).toBeVisible();
-    await expect(page.getByTestId('photo-error')).toHaveCount(0);
+    expect(await page.getByTestId('photo-error').allTextContents(), 'photo refused').toEqual([]);
     await expect(page.getByTestId('photo-0')).toBeVisible();
     await fillValid(page);
     await page.getByTestId('action-primary').click();
@@ -155,6 +155,7 @@ test.describe('Completion resilience @resilience', () => {
   test('T-COMP-3: reloading the form while offline shows the browser offline page (limitation #142)', async ({
     page,
     context,
+    browserName,
   }) => {
     test.info().annotations.push({ type: 'issue', description: '#142' });
     const form = await openForm(page);
@@ -170,7 +171,9 @@ test.describe('Completion resilience @resilience', () => {
       await expect(page.goto(url)).rejects.toThrow(
         /ERR_INTERNET_DISCONNECTED|NS_ERROR_OFFLINE|internal error/i,
       );
-      await expect(page.getByTestId('completion-form')).toHaveCount(0);
+      // WebKit keeps the document it had when the navigation fails; the others show an error page.
+      if (browserName !== 'webkit')
+        await expect(page.getByTestId('completion-form')).toHaveCount(0);
     } finally {
       await context.setOffline(false);
     }
