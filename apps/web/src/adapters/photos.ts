@@ -17,7 +17,7 @@ export type PhotoErrorReason = 'type' | 'empty' | 'decode' | 'too_large';
 
 export class PhotoError extends Error {
   override readonly name = 'PhotoError';
-  constructor(readonly reason: PhotoErrorReason) {
+  constructor(readonly reason: PhotoErrorReason, readonly detail = '') {
     super(`Photo refused: ${reason}`);
   }
 }
@@ -129,8 +129,8 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   let decoded: Decoded;
   try {
     decoded = await deps.decode(file);
-  } catch {
-    throw new PhotoError('decode');
+  } catch (e) {
+    throw new PhotoError('decode', `decode:${String(e)}`);
   }
   try {
     const { width, height } = fitWithin(decoded.width, decoded.height);
@@ -139,7 +139,7 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
     if (out.size > MAX_PHOTO_BYTES) throw new PhotoError('too_large');
     return out;
   } catch (e) {
-    throw e instanceof PhotoError ? e : new PhotoError('decode');
+    throw e instanceof PhotoError ? e : new PhotoError('decode', `encode:${String(e)}`);
   } finally {
     decoded.close();
   }
