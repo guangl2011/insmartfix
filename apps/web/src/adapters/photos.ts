@@ -46,7 +46,17 @@ export interface ImageDeps {
 }
 
 function bitmapDecoded(bmp: ImageBitmap): Decoded {
+  if (!(bmp.width > 0 && bmp.height > 0)) throw new Error('Empty bitmap');
   return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() };
+}
+
+function dataUrlToBlob(url: string): Blob {
+  const [head = '', body = ''] = url.split(',');
+  if (!head.startsWith('data:image/jpeg') || !body) throw new Error('Encode failed');
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: 'image/jpeg' });
 }
 
 /** `<img>` fallback; the browser applies EXIF orientation to the element by default. */
@@ -97,13 +107,17 @@ export const browserImageDeps: ImageDeps = {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(source as CanvasImageSource, 0, 0, width, height);
-    return new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Encode failed'))),
-        'image/jpeg',
-        PHOTO_QUALITY,
-      ),
-    );
+    // `toBlob` can hand back null (or throw) in some engines for a canvas it cannot encode;
+    // `toDataURL` is the older path and is tried before giving up.
+    try {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', PHOTO_QUALITY),
+      );
+      if (blob && blob.size > 0) return blob;
+    } catch {
+      // fall through to toDataURL
+    }
+    return dataUrlToBlob(canvas.toDataURL('image/jpeg', PHOTO_QUALITY));
   },
 };
 
