@@ -1,30 +1,57 @@
-// Launch crash on Hermes: msw's `rettime` extends the global MessageEvent at module load.
-describe('MessageEvent polyfill (launch crash fix)', () => {
-  const g = globalThis as { MessageEvent?: unknown };
-  const original = g.MessageEvent;
+// Launch crash on Hermes: the MSW mocks need MessageEvent, BroadcastChannel and localStorage at
+// module load, and the release runtime has none of them.
+type G = Record<string, unknown>;
+const g = globalThis as G;
+const NAMES = ['MessageEvent', 'BroadcastChannel', 'localStorage'];
+
+describe('mock runtime globals (launch crash fix)', () => {
+  const originals = new Map<string, PropertyDescriptor | undefined>();
+  beforeEach(() => {
+    for (const n of NAMES) originals.set(n, Object.getOwnPropertyDescriptor(g, n));
+  });
   afterEach(() => {
-    g.MessageEvent = original;
+    for (const n of NAMES) {
+      const d = originals.get(n);
+      if (d) Object.defineProperty(g, n, d);
+      else delete g[n];
+    }
   });
 
-  it('defines MessageEvent when the runtime has none, and msw then loads', async () => {
-    delete g.MessageEvent;
-    await jest.isolateModulesAsync(async () => {
-      expect(g.MessageEvent).toBeUndefined();
+  function load(): void {
+    jest.isolateModules(() => {
       jest.requireActual('@/src/data/polyfills');
-      const Ctor = g.MessageEvent as new (t: string, i?: { data?: unknown }) => { data: unknown };
-      expect(typeof Ctor).toBe('function');
-      expect(new Ctor('message', { data: 1 }).data).toBe(1);
-      // The module that crashed the release build on launch.
-      jest.requireActual('@/src/data/fetch');
     });
+  }
+
+  it('defines the missing globals', () => {
+    for (const n of NAMES) delete g[n];
+    load();
+    const Message = g.MessageEvent as new (t: string, i?: { data?: unknown }) => { data: unknown };
+    expect(new Message('message', { data: 1 }).data).toBe(1);
+    const Channel = g.BroadcastChannel as new (n: string) => { postMessage(): void; close(): void };
+    const channel = new Channel('x');
+    expect(() => {
+      channel.postMessage();
+      channel.close();
+    }).not.toThrow();
+    const store = g.localStorage as Storage;
+    store.setItem('k', 'v');
+    expect(store.getItem('k')).toBe('v');
+    store.removeItem('k');
+    expect(store.getItem('k')).toBeNull();
   });
 
-  it('keeps an existing MessageEvent', async () => {
+  it('keeps existing globals', () => {
     class Existing extends Event {}
     g.MessageEvent = Existing;
-    await jest.isolateModulesAsync(async () => {
-      jest.requireActual('@/src/data/polyfills');
-    });
+    load();
     expect(g.MessageEvent).toBe(Existing);
+  });
+
+  it('lets the mock transport load with none of them present', () => {
+    for (const n of NAMES) delete g[n];
+    jest.isolateModules(() => {
+      expect(() => jest.requireActual('@/src/data/fetch')).not.toThrow();
+    });
   });
 });
