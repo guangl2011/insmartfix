@@ -45,11 +45,47 @@ export interface ImageDeps {
   encode(source: unknown, width: number, height: number): Promise<Blob>;
 }
 
+function bitmapDecoded(bmp: ImageBitmap): Decoded {
+  return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() };
+}
+
+/** `<img>` fallback; the browser applies EXIF orientation to the element by default. */
+async function elementDecoded(file: Blob): Promise<Decoded> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return {
+      width: img.naturalWidth,
+      height: img.naturalHeight,
+      source: img,
+      close: () => undefined,
+    };
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** Real browser: `createImageBitmap` (honours EXIF orientation) + canvas JPEG. */
 export const browserImageDeps: ImageDeps = {
   async decode(file) {
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() };
+    // Engines differ: some (older WebKit) reject the options bag, and some cannot decode a Blob in
+    // createImageBitmap at all. Try the orientation-aware path first, then plain, then <img>.
+    const attempts: Array<() => Promise<Decoded>> = [
+      async () => bitmapDecoded(await createImageBitmap(file, { imageOrientation: 'from-image' })),
+      async () => bitmapDecoded(await createImageBitmap(file)),
+      () => elementDecoded(file),
+    ];
+    let last: unknown;
+    for (const attempt of attempts) {
+      try {
+        return await attempt();
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last;
   },
   async encode(source, width, height) {
     const canvas = document.createElement('canvas');

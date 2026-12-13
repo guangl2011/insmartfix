@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  browserImageDeps,
   createPhotoStore,
   fitWithin,
   MAX_PHOTO_EDGE,
@@ -117,5 +118,36 @@ describe('photo store (queued blobs live on the device)', () => {
     await store.put('u1', 'wo', b);
     await store.removeAll('u1');
     expect([...kv.map.keys()]).toEqual([other]);
+  });
+});
+
+describe('browserImageDeps.decode falls back across engines (T-PHOTO-2, WebKit)', () => {
+  const bmp = { width: 1, height: 1, close: vi.fn() };
+  const file = new Blob([new Uint8Array([1])], { type: 'image/png' });
+
+  it('retries createImageBitmap without the options bag when the engine rejects it', async () => {
+    const spy = vi.fn(async (_f: Blob, opts?: unknown) => {
+      if (opts) throw new TypeError('options not supported');
+      return bmp;
+    });
+    vi.stubGlobal('createImageBitmap', spy);
+    const d = await browserImageDeps.decode(file);
+    expect([d.width, d.height]).toEqual([1, 1]);
+    expect(spy).toHaveBeenCalledTimes(2);
+    vi.unstubAllGlobals();
+  });
+
+  it('rejects when every strategy fails', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('no')));
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
+    vi.stubGlobal(
+      'Image',
+      class {
+        src = '';
+        decode = () => Promise.reject(new Error('bad'));
+      },
+    );
+    await expect(browserImageDeps.decode(file)).rejects.toThrow();
+    vi.unstubAllGlobals();
   });
 });
