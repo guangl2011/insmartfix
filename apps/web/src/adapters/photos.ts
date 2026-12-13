@@ -17,7 +17,10 @@ export type PhotoErrorReason = 'type' | 'empty' | 'decode' | 'too_large';
 
 export class PhotoError extends Error {
   override readonly name = 'PhotoError';
-  constructor(readonly reason: PhotoErrorReason, readonly detail = '') {
+  constructor(
+    readonly reason: PhotoErrorReason,
+    readonly detail = '',
+  ) {
     super(`Photo refused: ${reason}`);
   }
 }
@@ -59,22 +62,51 @@ function dataUrlToBlob(url: string): Blob {
   return new Blob([bytes], { type: 'image/jpeg' });
 }
 
-/** `<img>` fallback; the browser applies EXIF orientation to the element by default. */
+function readAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * `<img>` fallback; the browser applies EXIF orientation to the element by default. A `data:` URL
+ * goes first: WebKit routes `blob:` loads through the network layer, so they fail while the
+ * device is offline (the photo is picked offline in the field), while `data:` never leaves the page.
+ */
 async function elementDecoded(file: Blob): Promise<Decoded> {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = new Image();
-    img.src = url;
-    await img.decode();
-    return {
-      width: img.naturalWidth,
-      height: img.naturalHeight,
-      source: img,
-      close: () => undefined,
-    };
-  } finally {
-    URL.revokeObjectURL(url);
+  const sources: Array<() => Promise<{ url: string; revoke(): void }>> = [
+    async () => ({ url: await readAsDataUrl(file), revoke: () => undefined }),
+    async () => {
+      const url = URL.createObjectURL(file);
+      return { url, revoke: () => URL.revokeObjectURL(url) };
+    },
+  ];
+  let last: unknown;
+  for (const open of sources) {
+    try {
+      const { url, revoke } = await open();
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) throw new Error('Empty image');
+        return {
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          source: img,
+          close: () => undefined,
+        };
+      } finally {
+        revoke();
+      }
+    } catch (e) {
+      last = e;
+    }
   }
+  throw last;
 }
 
 /** Real browser: `createImageBitmap` (honours EXIF orientation) + canvas JPEG. */

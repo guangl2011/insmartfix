@@ -137,8 +137,48 @@ describe('browserImageDeps.decode falls back across engines (T-PHOTO-2, WebKit)'
     vi.unstubAllGlobals();
   });
 
+  it('decodes through a data URL when blob loads fail (WebKit offline)', async () => {
+    vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('Loading error')));
+    vi.stubGlobal(
+      'FileReader',
+      class {
+        result = 'data:image/png;base64,AA==';
+        onload: null | (() => void) = null;
+        onerror: null | (() => void) = null;
+        error = null;
+        readAsDataURL() {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
+    vi.stubGlobal(
+      'Image',
+      class {
+        naturalWidth = 3;
+        naturalHeight = 2;
+        src = '';
+        decode = () => Promise.resolve();
+      },
+    );
+    const d = await browserImageDeps.decode(file);
+    expect([d.width, d.height]).toEqual([3, 2]);
+    vi.unstubAllGlobals();
+  });
+
   it('rejects when every strategy fails', async () => {
     vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('no')));
+    vi.stubGlobal(
+      'FileReader',
+      class {
+        result = 'data:image/png;base64,AA==';
+        onload: null | (() => void) = null;
+        onerror: null | (() => void) = null;
+        error = null;
+        readAsDataURL() {
+          queueMicrotask(() => this.onload?.());
+        }
+      },
+    );
     vi.stubGlobal('URL', { createObjectURL: () => 'blob:x', revokeObjectURL: () => undefined });
     vi.stubGlobal(
       'Image',
