@@ -3,6 +3,7 @@
  * mechanical-room connection fails fast instead of hanging. `mock` answers in-process from the
  * MSW contract mocks (`DATA_SOURCE=mock`, same screens and code paths, D§13).
  */
+import './polyfills';
 import { applyScenarioString, createMockApi, WO, type MockApi } from '@insmartfix/contracts/mocks';
 import { getResponse } from 'msw';
 
