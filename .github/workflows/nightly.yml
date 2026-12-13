@@ -95,6 +95,10 @@ jobs:
           PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/smoke.json
           PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-smoke
         run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} --grep @ring-smoke --update-snapshots=none
+      # The stack is reset before the next phase, which throws its logs away: keep the smoke's.
+      - name: Stack logs (smoke failed)
+        if: ${{ failure() }}
+        run: docker compose -f infra/docker-compose.yml logs --no-color --tail 200 api web
       # Resilience suite (M6-T1: T-COMP-3/4/5, T-PHOTO-2, T-INBOX-4/8, T-SLA-2): offline, 5xx, timeout
       # and clock skew. It needs the seeded active jobs, which the other phases consume, so it gets
       # its own fresh stack, and one worker (it asserts the 20 s self-heal on a quiet stack).
@@ -107,7 +111,9 @@ jobs:
         env:
           PW_JSON_OUTPUT: ${{ github.workspace }}/pw-results/resilience.json
           PLAYWRIGHT_HTML_REPORT: ${{ github.workspace }}/pw-results/html-resilience
-        run: pnpm exec playwright test --config playwright.stack.config.ts --project ${{ matrix.project }} e2e/resilience --grep @resilience --update-snapshots=none
+        # `--project` takes several names, so a path after it is read as one more project ("Project(s)
+        # e2e/resilience not found"): the path goes first and the project is given with `=`.
+        run: pnpm exec playwright test e2e/resilience --config playwright.stack.config.ts --project=${{ matrix.project }} --grep @resilience --update-snapshots=none
       - name: Reset the stack (read phase)
         if: ${{ !cancelled() }}
         run: apps/web/e2e-stack/stack.sh reset

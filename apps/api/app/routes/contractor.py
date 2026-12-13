@@ -22,6 +22,7 @@ from app.identity_gate.deps import Authorized, AuthorizedTarget, gated_router
 from app.identity_gate.policy import Action
 from app.routes import API_PREFIX
 from app.workorders.detail import EngineDecisionSource, build_detail
+from app.workorders.teaser import EngineTeaserSource
 
 DbSession = Annotated[Session, Depends(get_db)]
 router = gated_router(prefix=API_PREFIX, tags=["contractor"])
@@ -56,7 +57,12 @@ def get_my_schedule(target: Authorized, db: DbSession) -> ScheduleResponse:
 
 def _schedule(target: AuthorizedTarget, db: Session) -> ScheduleResponse:
     assert target.contractor_id is not None  # noqa: S101 — the gate resolved it (rows 5, 7)
-    return build_schedule(db, target.contractor_id, now())
+    return build_schedule(
+        db,
+        target.contractor_id,
+        now(),
+        teasers=EngineTeaserSource(db, StubDecisionEngine(db)),
+    )
 
 
 @router.post(

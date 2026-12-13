@@ -1,5 +1,6 @@
 import { expect, test, request as pwRequest, type Page } from '@playwright/test';
 import { seriousViolations } from './axe';
+import { loginViaApi } from './login-throttle';
 
 // M4-T11 Account. Runs against the mock API (DATA_SOURCE=mock) or the compose stack.
 const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
@@ -7,10 +8,7 @@ const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 
 async function signIn(page: Page) {
   await page.goto('/login');
-  const res = await page.request.post('/api/auth/login', {
-    data: { email: EMAIL, password: PASSWORD },
-    headers: { origin: new URL(page.url()).origin },
-  });
+  const res = await loginViaApi(page, EMAIL, PASSWORD);
   expect(res.status()).toBe(200);
   return ((await res.json()) as { user: { user_id: string } }).user.user_id;
 }

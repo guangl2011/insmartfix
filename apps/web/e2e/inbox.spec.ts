@@ -38,14 +38,24 @@ test.describe('Inbox', () => {
   });
 
   test('T-INBOX-7: the first load shows skeleton cards, not a spinner', async ({ page }) => {
-    await page.route('**/inbox*', async (route) => {
-      await new Promise((r) => setTimeout(r, 400));
-      await route.continue();
-    });
-    await page.goto('/login');
-    const nav = page.goto('/inbox');
+    // The inbox is resolved on the server, so on a quick API the skeleton lives for a few
+    // milliseconds of a hard load, too short to observe. A client-side visit fetches the page's
+    // data as a separate request, which can be held back: the loading boundary shows meanwhile.
+    await page.goto('/account');
+    await page.route(
+      (url) => url.pathname === '/inbox' && url.searchParams.has('_rsc'),
+      async (route) => {
+        if (route.request().headers()['next-router-prefetch']) return route.continue();
+        await new Promise((r) => setTimeout(r, 1500));
+        await route.continue();
+      },
+    );
+    await page
+      .getByRole('navigation', { name: 'Primary' })
+      .getByRole('link', { name: 'Inbox' })
+      .click();
     await expect(page.getByTestId('skeleton-list')).toBeVisible();
-    await nav;
+    await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
   });
 
   test('T-INBOX-8: going offline dims the cards and shows the banner', async ({
@@ -64,12 +74,12 @@ test.describe('Inbox', () => {
     // Fixed (not ticking) device time 5 minutes ahead of the real server clock.
     await page.clock.setFixedTime(Date.now() + 5 * 60_000);
     await page.goto('/inbox');
-    const labels = await page
-      .getByRole('region', { name: /Offers/ })
-      .getByText(/\d+m left/)
-      .allTextContents();
-    // The mock's soonest offers are about 4 and 12 minutes out; a +5 min skew would read Expiring.
-    expect(labels.length).toBeGreaterThan(0);
+    const left = page.getByRole('region', { name: /Offers/ }).getByText(/\d+m left/);
+    // The countdown is drawn once the page has hydrated: wait for it rather than read it early.
+    await expect(left.first()).toBeVisible();
+    // The soonest offers with minutes left are about 4 and 12 minutes out; a +5 min skew would
+    // read Expiring.
+    expect((await left.allTextContents()).length).toBeGreaterThan(0);
     await expect(page.getByText('Expiring')).toHaveCount(0);
   });
 });

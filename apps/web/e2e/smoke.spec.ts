@@ -99,7 +99,8 @@ test.describe('ring smoke', () => {
     await primary.click();
     await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}\/complete$/);
     await expect(page.getByTestId('completion-form')).toBeVisible();
-    await page.getByRole('radio').first().click();
+    // The code list, not the first radio on the page: while the catalog loads that is "matched".
+    await page.getByRole('radiogroup', { name: 'Failure code' }).getByRole('radio').first().click();
     await page.getByTestId('matched-yes').click();
     await page.getByTestId('labor-hours').fill('1.5');
     await page.getByTestId('notes').fill(`ring smoke ${new Date().toISOString()}`);

@@ -1,4 +1,5 @@
 import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { loginViaApi } from './login-throttle';
 
 /**
  * Signs `page` in as the seeded contractor without a login request per test.
@@ -15,10 +16,7 @@ const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
 let cached: Awaited<ReturnType<BrowserContext['cookies']>> | null = null;
 
 async function login(page: Page) {
-  const res = await page.request.post('/api/auth/login', {
-    data: { email: EMAIL, password: PASSWORD },
-    headers: { origin: new URL(page.url()).origin },
-  });
+  const res = await loginViaApi(page, EMAIL, PASSWORD);
   expect(res.status(), 'login must succeed (429 means the login rate limit was hit)').toBe(200);
   cached = await page.context().cookies();
 }
@@ -33,4 +31,16 @@ export async function signInCached(page: Page) {
     cached = null;
   }
   await login(page);
+}
+
+/**
+ * The links of the Active group on the inbox, once the page has settled. The group is drawn only
+ * when there is an active job and can trail the Offers group by a beat, so a count taken right
+ * after `goto` reads 0 and the spec would skip with "no active job" on a stack that has one.
+ */
+export async function activeJobLinks(page: Page) {
+  await expect(page.getByRole('region', { name: /Offers/ })).toBeVisible();
+  const group = page.getByRole('region', { name: /Active/ });
+  await group.waitFor({ timeout: 5_000 }).catch(() => undefined);
+  return group.getByRole('link');
 }

@@ -42,6 +42,9 @@ jobs:
           cp infra/.env.example infra/.env
           docker compose -f infra/docker-compose.yml up -d --build --wait --wait-timeout 300 api
           SEED_PASSWORD=$SEED_PASSWORD make seed
+      - name: Stack logs (start failed)
+        if: ${{ failure() }}
+        run: docker compose -f infra/docker-compose.yml logs --no-color --tail 100 migrate postgres api
       - uses: grafana/setup-k6-action@43b9fc21641a76002687994433dd586f56e791b1 # v1.2.2
       - name: k6 run (T-PERF-1 mix, read p95 < 300 ms)
         env:

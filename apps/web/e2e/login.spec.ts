@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { seriousViolations } from './axe';
+import { awaitLoginSlot } from './login-throttle';
 
 // M4-T4. Runs against the mock API (DATA_SOURCE=mock) or the compose stack.
 const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
@@ -15,6 +16,7 @@ test.describe('Login', () => {
     await expect(signIn).toBeDisabled();
     await page.getByLabel('Password').fill(PASSWORD);
     await expect(signIn).toBeEnabled();
+    await awaitLoginSlot();
     await signIn.click();
     await expect(page).toHaveURL(/\/inbox$/);
     await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
@@ -25,6 +27,7 @@ test.describe('Login', () => {
     await page.goto('/login');
     await page.getByLabel('Email').fill(EMAIL);
     await page.getByLabel('Password').fill('wrong-password');
+    await awaitLoginSlot();
     await page.getByRole('button', { name: 'Sign in' }).click();
     await expect(page.locator('[role="alert"]:not(#__next-route-announcer__)')).toHaveText(
       'Email or password is incorrect',
@@ -46,6 +49,7 @@ test.describe('Login', () => {
     );
     expect(await seriousViolations(page)).toEqual([]);
     await page.unroute('**/api/auth/login');
+    await awaitLoginSlot();
     await page.getByRole('button', { name: 'Retry' }).click();
     await expect(page).toHaveURL(/\/inbox$/);
   });

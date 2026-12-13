@@ -1,5 +1,8 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
+import { loginViaApi } from '../login-throttle';
+import { activeJobLinks } from '../session';
+
 /** Shared helpers for the resilience suite (M6-T1, web half). Not a spec file. */
 export const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
 export const PASSWORD = process.env.SEED_PASSWORD ?? 'any-password';
@@ -11,17 +14,14 @@ export const HEAL_JITTER_MS = 2_000;
 
 export async function signIn(page: Page): Promise<void> {
   await page.goto('/login');
-  const res = await page.request.post('/api/auth/login', {
-    data: { email: EMAIL, password: PASSWORD },
-    headers: { origin: new URL(page.url()).origin },
-  });
+  const res = await loginViaApi(page, EMAIL, PASSWORD);
   expect(res.status()).toBe(200);
 }
 
 /** Opens the completion form of the first active job; returns false (caller skips) when none. */
 export async function openForm(page: Page): Promise<{ ok: boolean; reason: string }> {
   await page.goto('/inbox');
-  const active = page.getByRole('region', { name: /Active/ }).getByRole('link');
+  const active = await activeJobLinks(page);
   if ((await active.count()) === 0) return { ok: false, reason: 'no active job in this run' };
   const href = await active.first().getAttribute('href');
   await page.goto(`${href}/complete`);
@@ -31,7 +31,9 @@ export async function openForm(page: Page): Promise<{ ok: boolean; reason: strin
 }
 
 export async function fillValid(page: Page, note = `resilience ${Date.now()}`): Promise<string> {
-  await page.getByRole('radio').first().click();
+  // Scoped to the code list: while the catalog loads, the first radio on the page is the
+  // "matched" one, and a click on it picks no code.
+  await page.getByRole('radiogroup', { name: 'Failure code' }).getByRole('radio').first().click();
   await page.getByTestId('matched-yes').click();
   await page.getByTestId('labor-hours').fill('1.5');
   await page.getByTestId('notes').fill(note);

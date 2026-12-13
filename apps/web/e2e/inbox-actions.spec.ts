@@ -49,8 +49,14 @@ test.describe('Inbox actions', () => {
     // jsdom has no stacking, so check the real paint order: the topmost element at the toast's
     // centre must be the toast itself, not the sheet's scrim or panel.
     const covered = await toast.evaluate((el) => {
+      // The toast never takes taps (`pointer-events: none`), which also hides it from hit-testing:
+      // allow it for the measurement so only the paint order decides what is topmost.
+      const host = el.parentElement!;
+      const was = host.style.pointerEvents;
+      host.style.pointerEvents = 'auto';
       const r = el.getBoundingClientRect();
       const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      host.style.pointerEvents = was;
       return !(top && (top === el || el.contains(top)));
     });
     expect(covered).toBe(false);

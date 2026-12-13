@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { seriousViolations } from './axe';
+import { loginViaApi } from './login-throttle';
 
 // M4-T3 (BFF auth + proxy). Runs against the mock API (`DATA_SOURCE=mock`) or the compose stack.
 const EMAIL = process.env.E2E_EMAIL ?? 'marco@test.insmart.ai';
@@ -13,10 +14,7 @@ test.describe('BFF auth + proxy', () => {
     await page.goto('/login');
     expect(await seriousViolations(page)).toEqual([]);
 
-    const res = await page.request.post('/api/auth/login', {
-      data: { email: EMAIL, password: PASSWORD },
-      headers: { origin: new URL(page.url()).origin },
-    });
+    const res = await loginViaApi(page, EMAIL, PASSWORD);
     expect(res.status()).toBe(200);
     const body = await res.text();
     expect(body).not.toContain('access_token');
@@ -37,11 +35,7 @@ test.describe('BFF auth + proxy', () => {
     page,
   }) => {
     await page.goto('/login');
-    const origin = new URL(page.url()).origin;
-    await page.request.post('/api/auth/login', {
-      data: { email: EMAIL, password: PASSWORD },
-      headers: { origin },
-    });
+    await loginViaApi(page, EMAIL, PASSWORD);
     const mine = await page.request.get('/api/v1/me/schedule');
     expect(mine.status()).toBe(200);
     const spoofed = await page.request.get(
@@ -60,11 +54,7 @@ test.describe('BFF auth + proxy', () => {
     page,
   }) => {
     await page.goto('/login');
-    const origin = new URL(page.url()).origin;
-    await page.request.post('/api/auth/login', {
-      data: { email: EMAIL, password: PASSWORD },
-      headers: { origin },
-    });
+    await loginViaApi(page, EMAIL, PASSWORD);
     for (const path of [
       '/api/v1/me/%2e%2e/healthz',
       '/api/v1/me%2fschedule',
@@ -86,10 +76,7 @@ test.describe('BFF auth + proxy', () => {
     expect(res.status()).toBe(307);
     expect(res.headers()['location']).toContain('/login');
 
-    await page.request.post('/api/auth/login', {
-      data: { email: EMAIL, password: PASSWORD },
-      headers: { origin },
-    });
+    await loginViaApi(page, EMAIL, PASSWORD);
     expect((await page.request.get('/api/v1/me')).status()).toBe(200);
     expect((await page.request.post('/api/auth/logout', { headers: { origin } })).status()).toBe(
       204,

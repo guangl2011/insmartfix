@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { signInCached } from './session';
+import { activeJobLinks, signInCached } from './session';
 import { seriousViolations } from './axe';
 
 // M4-T8. Mutates the (mock or seeded) job, so it works on whatever is accepted or in progress and
@@ -12,7 +12,7 @@ test.describe('Lifecycle', () => {
 
   test('T-LIFE-1, T-LIFE-2: confirm, advance, then Undo reverts the step', async ({ page }) => {
     await page.goto('/inbox');
-    const active = page.getByRole('region', { name: /Active/ }).getByRole('link');
+    const active = await activeJobLinks(page);
     test.skip((await active.count()) === 0, 'no active job in this run');
     await active.first().click();
     await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]{36}$/);

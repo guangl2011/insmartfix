@@ -45,11 +45,86 @@ export interface ImageDeps {
   encode(source: unknown, width: number, height: number): Promise<Blob>;
 }
 
+function bitmapDecoded(bmp: ImageBitmap): Decoded {
+  if (!(bmp.width > 0 && bmp.height > 0)) throw new Error('Empty bitmap');
+  return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() };
+}
+
+function dataUrlToBlob(url: string): Blob {
+  const [head = '', body = ''] = url.split(',');
+  if (!head.startsWith('data:image/jpeg') || !body) throw new Error('Encode failed');
+  const bin = atob(body);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type: 'image/jpeg' });
+}
+
+function readAsDataUrl(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * `<img>` fallback; the browser applies EXIF orientation to the element by default. A `data:` URL
+ * goes first: WebKit routes `blob:` loads through the network layer, so they fail while the
+ * device is offline (the photo is picked offline in the field), while `data:` never leaves the page.
+ */
+async function elementDecoded(file: Blob): Promise<Decoded> {
+  const sources: Array<() => Promise<{ url: string; revoke(): void }>> = [
+    async () => ({ url: await readAsDataUrl(file), revoke: () => undefined }),
+    async () => {
+      const url = URL.createObjectURL(file);
+      return { url, revoke: () => URL.revokeObjectURL(url) };
+    },
+  ];
+  let last: unknown;
+  for (const open of sources) {
+    try {
+      const { url, revoke } = await open();
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) throw new Error('Empty image');
+        return {
+          width: img.naturalWidth,
+          height: img.naturalHeight,
+          source: img,
+          close: () => undefined,
+        };
+      } finally {
+        revoke();
+      }
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw last;
+}
+
 /** Real browser: `createImageBitmap` (honours EXIF orientation) + canvas JPEG. */
 export const browserImageDeps: ImageDeps = {
   async decode(file) {
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
-    return { width: bmp.width, height: bmp.height, source: bmp, close: () => bmp.close() };
+    // Engines differ: some (older WebKit) reject the options bag, and some cannot decode a Blob in
+    // createImageBitmap at all. Try the orientation-aware path first, then plain, then <img>.
+    const attempts: Array<() => Promise<Decoded>> = [
+      async () => bitmapDecoded(await createImageBitmap(file, { imageOrientation: 'from-image' })),
+      async () => bitmapDecoded(await createImageBitmap(file)),
+      () => elementDecoded(file),
+    ];
+    let last: unknown;
+    for (const attempt of attempts) {
+      try {
+        return await attempt();
+      } catch (e) {
+        last = e;
+      }
+    }
+    throw last;
   },
   async encode(source, width, height) {
     const canvas = document.createElement('canvas');
@@ -61,13 +136,17 @@ export const browserImageDeps: ImageDeps = {
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(source as CanvasImageSource, 0, 0, width, height);
-    return new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob(
-        (b) => (b ? resolve(b) : reject(new Error('Encode failed'))),
-        'image/jpeg',
-        PHOTO_QUALITY,
-      ),
-    );
+    // `toBlob` can hand back null (or throw) in some engines for a canvas it cannot encode;
+    // `toDataURL` is the older path and is tried before giving up.
+    try {
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', PHOTO_QUALITY),
+      );
+      if (blob && blob.size > 0) return blob;
+    } catch {
+      // fall through to toDataURL
+    }
+    return dataUrlToBlob(canvas.toDataURL('image/jpeg', PHOTO_QUALITY));
   },
 };
 
