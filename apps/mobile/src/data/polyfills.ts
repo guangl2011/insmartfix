@@ -77,7 +77,9 @@ class MemoryStorage {
 }
 define('localStorage', new MemoryStorage());
 
-if (typeof (g.crypto as { getRandomValues?: unknown } | undefined)?.getRandomValues !== 'function') {
+if (
+  typeof (g.crypto as { getRandomValues?: unknown } | undefined)?.getRandomValues !== 'function'
+) {
   // Native module loaded only when the platform lacks Web Crypto (Hermes), so Node/jest never touch it.
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const native: typeof import('expo-crypto') = require('expo-crypto');
