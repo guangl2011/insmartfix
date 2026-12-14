@@ -1,8 +1,11 @@
 # Fills the required completion fields (predicted code confirmed, matched, 1.5 h).
 appId: ai.insmart.fix
+# FAILURE_CODE defaults to the Unit short-cycling job's code; the AHU job (smoke) passes its own.
+env:
+  FAILURE_CODE: COMP-CONTACTOR
 ---
 - tapOn:
-    id: 'failure-code-COMP-CONTACTOR'
+    id: 'failure-code-${FAILURE_CODE}'
 - tapOn: 'Yes, matched'
 # Labor hours sit below the parts list: scroll the form to them.
 - scrollUntilVisible:
