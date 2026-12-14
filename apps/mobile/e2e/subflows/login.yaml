@@ -19,7 +19,10 @@ env:
     id: 'login-password'
 - inputText: ${PASSWORD}
 - hideKeyboard
-- tapOn: 'Sign in'
+# On iOS hideKeyboard presses the "go" key, which already submits and leaves the login screen.
+- tapOn:
+    text: 'Sign in'
+    optional: true
 - extendedWaitUntil:
     visible:
       id: 'nav-inbox'
