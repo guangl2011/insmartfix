@@ -12,7 +12,7 @@ on:
         description: 'Run only one job (empty = all). Used to iterate on a single platform.'
         type: choice
         default: all
-        options: [all, web, android, ios, perf, security]
+        options: [all, mobile, web, android, ios, perf, security]
 
 permissions:
   contents: read
@@ -161,7 +161,7 @@ jobs:
 
   android:
     name: Android · emulator API 34 + Maestro
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'android' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'android' || inputs.only == 'mobile' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     # NOT GATING until M5 lands (mobile feature flows + a stable release build). Remove this
@@ -261,7 +261,7 @@ jobs:
 
   ios:
     name: iOS · simulator + Maestro
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'ios' }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'ios' || inputs.only == 'mobile' }}
     runs-on: macos-latest
     timeout-minutes: 90
     # NOT GATING until M5 lands (mobile feature flows + a stable release build). Remove this
