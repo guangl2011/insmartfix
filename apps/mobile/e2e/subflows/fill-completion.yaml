@@ -4,6 +4,10 @@ appId: ai.insmart.fix
 - tapOn:
     id: 'failure-code-COMP-CONTACTOR'
 - tapOn: 'Yes, matched'
+# Labor hours sit below the parts list: scroll the form to them.
+- scrollUntilVisible:
+    element:
+      id: 'labor-hours'
 - tapOn:
     id: 'labor-hours'
 - inputText: '1.5'

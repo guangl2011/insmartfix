@@ -17,6 +17,6 @@ tags:
     timeout: 20000
 - setAirplaneMode: disabled
 - extendedWaitUntil:
-    visible: 'Logged. This updates'
+    visible: 'Logged. This updates.*'
     timeout: 60000
 - takeScreenshot: T-COMP-5-flushed

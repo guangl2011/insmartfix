@@ -11,7 +11,7 @@ tags:
 - tapOn:
     id: 'undo-button'
 - extendedWaitUntil:
-    notVisible: 'Marked en route'
+    notVisible: 'Marked en route.*'
     timeout: 20000
 - assertVisible: 'Mark en route'
 - takeScreenshot: T-LIFE-2-undone

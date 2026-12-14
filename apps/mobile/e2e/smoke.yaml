@@ -30,6 +30,6 @@ tags:
 - tapOn:
     id: 'primary-action'
 - extendedWaitUntil:
-    visible: 'Logged. This updates'
+    visible: 'Logged. This updates.*'
     timeout: 30000
 - takeScreenshot: smoke-complete

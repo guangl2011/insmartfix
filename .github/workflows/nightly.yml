@@ -329,11 +329,13 @@ jobs:
           if-no-files-found: ignore
 
   perf:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'perf' }}
     # T-PERF-1 (M6-T4): compose-stack trend run always, staging run when configured.
     name: k6 load (T-PERF-1)
     uses: ./.github/workflows/perf.yml
 
   security:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'security' }}
     # M6-T7: ZAP baseline + API scan (0 High), CSP/HSTS, log PII scan on the compose stack; the
     # release-level auth re-run and audits; staging scans when configured.
     name: Security pass
