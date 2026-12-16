@@ -1,0 +1,22 @@
+# CI diagnostic only (not a test): sign in, then wait, so `maestro hierarchy` can show what is on screen.
+appId: ai.insmart.fix
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+- extendedWaitUntil:
+    visible:
+      id: 'login-email'
+    timeout: 60000
+- tapOn:
+    id: 'login-email'
+- inputText: marco@test.insmart.ai
+- tapOn:
+    id: 'login-password'
+- inputText: mock-only
+- hideKeyboard
+- tapOn:
+    text: 'Sign in'
+    optional: true
+- waitForAnimationToEnd:
+    timeout: 8000

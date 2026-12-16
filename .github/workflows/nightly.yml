@@ -13,6 +13,10 @@ on:
         type: choice
         default: all
         options: [all, mobile, web, android, ios, perf, security]
+      flow:
+        description: 'Mobile only: one Maestro flow file or directory under apps/mobile/e2e (default: all flows)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -315,7 +319,8 @@ jobs:
           # The XCTest driver needs longer than Maestro's default to start on a cold hosted runner
           # (first nightly failed with "iOS driver not ready in time").
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
-        run: maestro test apps/mobile/e2e --exclude-tags android-only --format junit --output maestro-ios.xml
+          FLOW: ${{ inputs.flow }}
+        run: maestro test "apps/mobile/e2e${FLOW:+/$FLOW}" --exclude-tags android-only --format junit --output maestro-ios.xml
       - name: App diagnostics (entitlements and the app's own log)
         if: always()
         run: apps/mobile/ci/ios-diagnostics.sh
