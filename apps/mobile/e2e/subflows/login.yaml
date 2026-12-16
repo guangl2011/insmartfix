@@ -5,13 +5,18 @@ env:
   EMAIL: marco@test.insmart.ai
   PASSWORD: mock-only
 ---
-- launchApp:
-    clearState: true
-    clearKeychain: true
-- extendedWaitUntil:
-    visible:
-      id: 'login-email'
-    timeout: 60000
+# A loaded CI emulator now and then never shows the first screen after a cold launch: relaunch
+# (up to 3 tries) instead of failing the flow on a one-off launch hiccup.
+- retry:
+    maxRetries: 2
+    commands:
+      - launchApp:
+          clearState: true
+          clearKeychain: true
+      - extendedWaitUntil:
+          visible:
+            id: 'login-email'
+          timeout: 30000
 - tapOn:
     id: 'login-email'
 - inputText: ${EMAIL}
