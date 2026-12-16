@@ -23,6 +23,29 @@ if (!Number.isInteger(runs) || runs < 1 || !Number.isFinite(budget) || budget <=
 }
 
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8' });
+// Right after `adb install` the package manager can still fail to resolve the launcher activity
+// ("Activity not started, unable to resolve Intent"): wait for it before the first run.
+const resolvable = () =>
+  adb(
+    'shell',
+    'cmd',
+    'package',
+    'resolve-activity',
+    '--brief',
+    '-c',
+    'android.intent.category.LAUNCHER',
+    PKG,
+  )
+    .trim()
+    .split('\n')
+    .some((l) => l.startsWith(`${PKG}/`));
+for (let waited = 0; !resolvable(); waited += 1) {
+  if (waited >= 60) {
+    console.error(`${PKG} has no launcher activity after 60 s (not installed?)`);
+    process.exit(1);
+  }
+  execFileSync('sleep', ['1']);
+}
 const samples = [];
 for (let i = 0; i < runs; i += 1) {
   adb('shell', 'am', 'force-stop', PKG);
