@@ -18,5 +18,8 @@ appId: ai.insmart.fix
 - tapOn:
     text: 'Sign in'
     optional: true
+- tapOn:
+    text: 'Not Now'
+    optional: true
 - waitForAnimationToEnd:
     timeout: 8000

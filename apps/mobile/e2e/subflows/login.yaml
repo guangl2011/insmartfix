@@ -23,6 +23,10 @@ env:
 - tapOn:
     text: 'Sign in'
     optional: true
+# iOS offers to save the password after a sign-in and covers the app until it is dismissed.
+- tapOn:
+    text: 'Not Now'
+    optional: true
 - extendedWaitUntil:
     visible:
       id: 'nav-inbox'
