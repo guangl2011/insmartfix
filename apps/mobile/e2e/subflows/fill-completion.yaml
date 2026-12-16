@@ -1,8 +1,7 @@
 # Fills the required completion fields (predicted code confirmed, matched, 1.5 h).
 appId: ai.insmart.fix
-# FAILURE_CODE defaults to the Unit short-cycling job's code; the AHU job (smoke) passes its own.
-env:
-  FAILURE_CODE: COMP-CONTACTOR
+# Callers pass FAILURE_CODE (a header default would override the caller's value in Maestro):
+# COMP-CONTACTOR for the Unit short-cycling job, BLWR-MOTOR for the AHU job (smoke).
 ---
 - tapOn:
     id: 'failure-code-${FAILURE_CODE}'
