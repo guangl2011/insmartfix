@@ -14,6 +14,7 @@ tags:
 - tapOn:
     id: 'offer-.*-decline'
     index: 0
-- tapOn: 'Skip'
+- tapOn:
+    id: 'decline-skip'
 - assertNotVisible: 'Decline offer?'
 - takeScreenshot: T-DEC-1-after-skip

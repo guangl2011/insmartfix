@@ -1,4 +1,4 @@
-import { createMockApi } from '@insmartfix/contracts/mocks';
+import { createMockApi, createMockDb, WO } from '@insmartfix/contracts/mocks';
 import { getMobileConfig } from '../../src/config';
 import {
   createAppServices,
@@ -97,5 +97,28 @@ describe('crash reporting (NFR-7)', () => {
       data: { method: 'GET', status_code: 200 },
     });
     expect(opts.beforeBreadcrumb({ category: 'ui' })).toEqual({ category: 'ui' });
+  });
+});
+
+describe('mock SLA deadlines run from sign-in, not launch', () => {
+  it('shifts the seeded offers by the time between launch and the first login', async () => {
+    let t = 1_700_000_000_000;
+    const db = createMockDb({ now: () => t });
+    const mock = createMockApi({ baseUrl: BASE, db });
+    const f = createMockFetch(mock);
+    const urgent = () => db.workorders.find((w) => w.wo_id === WO.rtu45s)!.sla_deadline!;
+    expect(urgent() - t).toBe(45_000);
+    t += 120_000; // slow cold start
+    await f(
+      new Request(`${BASE}/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'marco@test.insmart.ai', password: 'pw' }),
+      }),
+    );
+    expect(urgent() - t).toBe(45_000);
+    t += 10_000;
+    await f(new Request(`${BASE}/v1/healthz`));
+    expect(urgent() - t).toBe(35_000); // anchored once
   });
 });

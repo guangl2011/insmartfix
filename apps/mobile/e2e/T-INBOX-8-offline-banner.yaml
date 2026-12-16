@@ -10,18 +10,18 @@ tags:
 - runFlow: subflows/login.yaml
 # The active jobs sit below the three offers: scroll them into view first.
 - scrollUntilVisible:
-    element: 'Unit short-cycling'
+    element: '.*Unit short-cycling.*'
     timeout: 60000
-- assertVisible: 'Unit short-cycling'
+- assertVisible: '.*Unit short-cycling.*'
 - setAirplaneMode: enabled
 - extendedWaitUntil:
     visible: "You're offline — showing your last update"
     timeout: 20000
 # The last known list stays on screen.
-- assertVisible: 'Unit short-cycling'
+- assertVisible: '.*Unit short-cycling.*'
 - setAirplaneMode: disabled
 - extendedWaitUntil:
     notVisible: "You're offline — showing your last update"
     timeout: 30000
-- assertVisible: 'Unit short-cycling'
+- assertVisible: '.*Unit short-cycling.*'
 - takeScreenshot: T-INBOX-8-recovered

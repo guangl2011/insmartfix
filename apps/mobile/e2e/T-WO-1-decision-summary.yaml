@@ -8,7 +8,7 @@ tags:
   - T-WO-5
 ---
 - runFlow: subflows/login.yaml
-- tapOn: 'Compressor tripping breaker'
+- tapOn: '.*Compressor tripping breaker.*'
 - extendedWaitUntil:
     visible: 'Decision summary'
     timeout: 20000

@@ -9,7 +9,7 @@ tags:
 - assertVisible:
     id: 'inbox-offers'
 - assertVisible: 'Offers (3)'
-- assertVisible: 'Compressor tripping breaker'
+- assertVisible: '.*Compressor tripping breaker.*'
 - scrollUntilVisible:
     element: 'Active jobs (2)'
 - takeScreenshot: T-INBOX-1-groups
