@@ -13,4 +13,14 @@ appId: ai.insmart.fix
 - tapOn:
     id: 'labor-hours'
 - inputText: '1.5'
-- hideKeyboard
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+# iOS: the decimal pad / multiline field has no key that dismisses it, so tap a label instead.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'In quarter hours.*'

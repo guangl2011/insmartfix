@@ -13,5 +13,5 @@ tags:
 - extendedWaitUntil:
     visible: 'Mark en route'
     timeout: 20000
-- assertNotVisible: 'Decline'
+- assertNotVisible: 'Decline.*'
 - takeScreenshot: T-ACC-1-accepted
