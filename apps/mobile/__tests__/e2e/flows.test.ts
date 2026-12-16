@@ -44,7 +44,7 @@ describe('maestro flows are well formed', () => {
       'utf8',
     );
     expect(wf).toMatch(
-      /maestro test apps\/mobile\/e2e --exclude-tags android-only .*maestro-ios\.xml/,
+      /maestro test "apps\/mobile\/e2e(\$\{FLOW:\+\/\$FLOW\})?" --exclude-tags android-only .*maestro-ios\.xml/,
     );
   });
 });
