@@ -23,9 +23,11 @@ if (!Number.isInteger(runs) || runs < 1 || !Number.isFinite(budget) || budget <=
 }
 
 const adb = (...a) => execFileSync('adb', a, { encoding: 'utf8' });
-// Right after `adb install` the package manager can still fail to resolve the launcher activity
-// ("Activity not started, unable to resolve Intent"): wait for it before the first run.
-const resolvable = () =>
+// Launch the launcher activity by its explicit component: an implicit `-a MAIN -c LAUNCHER <pkg>`
+// intent is not resolved for `am start` (the filter has no DEFAULT category), which made every run
+// "Activity not started, unable to resolve Intent". Right after `adb install` the package manager can
+// also still be settling, so wait for the component.
+const launcher = () =>
   adb(
     'shell',
     'cmd',
@@ -38,29 +40,20 @@ const resolvable = () =>
   )
     .trim()
     .split('\n')
-    .some((l) => l.startsWith(`${PKG}/`));
-for (let waited = 0; !resolvable(); waited += 1) {
+    .find((l) => l.startsWith(`${PKG}/`));
+let component = launcher();
+for (let waited = 0; !component; waited += 1) {
   if (waited >= 60) {
     console.error(`${PKG} has no launcher activity after 60 s (not installed?)`);
     process.exit(1);
   }
   execFileSync('sleep', ['1']);
+  component = launcher();
 }
 const samples = [];
 for (let i = 0; i < runs; i += 1) {
   adb('shell', 'am', 'force-stop', PKG);
-  const res = adb(
-    'shell',
-    'am',
-    'start',
-    '-W',
-    '-S',
-    '-a',
-    'android.intent.action.MAIN',
-    '-c',
-    'android.intent.category.LAUNCHER',
-    PKG,
-  );
+  const res = adb('shell', 'am', 'start', '-W', '-S', '-n', component);
   const t = parseTotalTime(res);
   if (t === null) console.error(`Run ${i + 1}: no TotalTime in output:\n${res}`);
   else samples.push(t);
