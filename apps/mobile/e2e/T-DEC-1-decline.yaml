@@ -14,7 +14,10 @@ tags:
 - tapOn:
     id: 'offer-.*-decline'
     index: 0
-- tapOn:
-    id: 'decline-skip'
+# The sheet slides in again after the previous one finished closing.
+- extendedWaitUntil:
+    visible: 'Decline offer?'
+    timeout: 10000
+- tapOn: 'Skip.*'
 - assertNotVisible: 'Decline offer?'
 - takeScreenshot: T-DEC-1-after-skip
