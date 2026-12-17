@@ -6,7 +6,7 @@ tags:
   - T-WO-3
 ---
 - runFlow: subflows/login.yaml
-- tapOn: 'Rattling noise from supply fan'
+- tapOn: '.*Rattling noise from supply fan.*'
 - extendedWaitUntil:
     visible: '.*No history on this asset yet.*'
     timeout: 20000

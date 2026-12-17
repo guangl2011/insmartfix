@@ -5,6 +5,9 @@
  *   - `MessageEvent`: `rettime` (MSW) does `class TypedEvent extends MessageEvent`.
  *   - `BroadcastChannel`: `msw/core/ws` does `new BroadcastChannel(...)` at import.
  *   - `localStorage`: MSW's cookie store refuses to start outside Node without it.
+ *   - `crypto`: Hermes has no Web Crypto, so `newIdempotencyKey()` threw on every accept, decline,
+ *     lifecycle advance and submit (the call surfaced as "Couldn't reach the server"). Backed by
+ *     the platform CSPRNG via `expo-crypto`, never `Math.random`.
  * Import this BEFORE any `msw` / `@insmartfix/contracts/mocks` import. Existing globals are kept.
  */
 type Ctor = new (type: string, init?: Record<string, unknown>) => object;
@@ -73,5 +76,22 @@ class MemoryStorage {
   }
 }
 define('localStorage', new MemoryStorage());
+
+if (
+  typeof (g.crypto as { getRandomValues?: unknown } | undefined)?.getRandomValues !== 'function'
+) {
+  // Native module loaded only when the platform lacks Web Crypto (Hermes), so Node/jest never touch it.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const native: typeof import('expo-crypto') = require('expo-crypto');
+  const existing = (g.crypto as Record<string, unknown> | undefined) ?? {};
+  Object.defineProperty(g, 'crypto', {
+    value: Object.assign(existing, {
+      getRandomValues: native.getRandomValues,
+      randomUUID: native.randomUUID,
+    }),
+    configurable: true,
+    writable: true,
+  });
+}
 
 export {};

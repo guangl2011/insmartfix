@@ -8,7 +8,7 @@ tags:
   - T-WO-5
 ---
 - runFlow: subflows/login.yaml
-- tapOn: 'Compressor tripping breaker'
+- tapOn: '.*Compressor tripping breaker.*'
 - extendedWaitUntil:
     visible: 'Decision summary'
     timeout: 20000
@@ -25,5 +25,5 @@ tags:
 - assertVisible: 'Active insights'
 # The sticky bar stays on screen while scrolling, with the one primary.
 - assertVisible: 'Accept'
-- assertVisible: 'Decline'
+- assertVisible: 'Decline.*'
 - takeScreenshot: T-WO-1-detail

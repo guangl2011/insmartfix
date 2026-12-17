@@ -9,7 +9,10 @@ tags:
 ---
 - runFlow: subflows/login.yaml
 - runFlow: subflows/open-completion.yaml
-- runFlow: subflows/fill-completion.yaml
+- runFlow:
+    file: subflows/fill-completion.yaml
+    env:
+      FAILURE_CODE: COMP-CONTACTOR
 - setAirplaneMode: enabled
 - tapOn: 'Submit'
 - extendedWaitUntil:
@@ -17,6 +20,6 @@ tags:
     timeout: 20000
 - setAirplaneMode: disabled
 - extendedWaitUntil:
-    visible: 'Logged. This updates'
+    visible: 'Logged. This updates.*'
     timeout: 60000
 - takeScreenshot: T-COMP-5-flushed

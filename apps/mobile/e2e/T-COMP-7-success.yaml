@@ -7,11 +7,14 @@ tags:
 ---
 - runFlow: subflows/login.yaml
 - runFlow: subflows/open-completion.yaml
-- runFlow: subflows/fill-completion.yaml
+- runFlow:
+    file: subflows/fill-completion.yaml
+    env:
+      FAILURE_CODE: COMP-CONTACTOR
 - tapOn:
     id: 'primary-action'
 - extendedWaitUntil:
-    visible: 'Logged. This updates'
+    visible: 'Logged. This updates.*'
     timeout: 30000
 - tapOn: 'Back to Inbox'
 - extendedWaitUntil:

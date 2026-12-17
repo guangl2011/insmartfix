@@ -34,7 +34,19 @@ export function createLiveFetch(fetchImpl: typeof fetch = fetch): AppFetch {
 
 /** In-process contract mock: requests never leave the device. */
 export function createMockFetch(api: MockApi): AppFetch {
+  // The seeded offers carry short SLA deadlines (45 s, 4 min). They run from the first sign-in
+  // attempt, not from app launch, so a slow cold start (iOS simulator) doesn't expire them
+  // before the user is even signed in.
+  const createdAt = api.db.now();
+  let anchored = false;
+  const anchorDeadlines = () => {
+    anchored = true;
+    const shift = api.db.now() - createdAt;
+    if (shift <= 0) return;
+    for (const wo of api.db.workorders) if (wo.sla_deadline !== null) wo.sla_deadline += shift;
+  };
   return async (request) => {
+    if (!anchored && new URL(request.url).pathname.endsWith('/auth/login')) anchorDeadlines();
     const response = await getResponse(api.handlers, request);
     if (!response) {
       return new Response(JSON.stringify({ error: { code: 'NOT_FOUND', message: 'Not found' } }), {

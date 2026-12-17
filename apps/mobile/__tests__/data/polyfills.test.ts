@@ -55,3 +55,27 @@ describe('mock runtime globals (launch crash fix)', () => {
     });
   });
 });
+
+// Hermes has no Web Crypto: every mutation's Idempotency-Key threw (accept looked "unreachable").
+describe('crypto polyfill (Idempotency-Key on Hermes)', () => {
+  const original = Object.getOwnPropertyDescriptor(g, 'crypto');
+  afterEach(() => {
+    if (original) Object.defineProperty(g, 'crypto', original);
+    jest.dontMock('expo-crypto');
+  });
+
+  it('gives newIdempotencyKey a secure source when crypto is missing', () => {
+    Object.defineProperty(g, 'crypto', { value: undefined, configurable: true, writable: true });
+    jest.doMock('expo-crypto', () => ({
+      getRandomValues: <T extends Uint8Array>(a: T) => a.fill(7),
+      randomUUID: () => '00000000-0000-4000-8000-000000000000',
+    }));
+    jest.isolateModules(() => {
+      jest.requireActual('@/src/data/polyfills');
+    });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { newIdempotencyKey, isValidIdempotencyKey } = require('@insmartfix/contracts');
+    const key = newIdempotencyKey();
+    expect(isValidIdempotencyKey(key)).toBe(true);
+  });
+});

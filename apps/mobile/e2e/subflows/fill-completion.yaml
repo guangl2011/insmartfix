@@ -1,10 +1,26 @@
 # Fills the required completion fields (predicted code confirmed, matched, 1.5 h).
 appId: ai.insmart.fix
+# Callers pass FAILURE_CODE (a header default would override the caller's value in Maestro):
+# COMP-CONTACTOR for the Unit short-cycling job, BLWR-MOTOR for the AHU job (smoke).
 ---
 - tapOn:
-    id: 'failure-code-COMP-CONTACTOR'
+    id: 'failure-code-${FAILURE_CODE}'
 - tapOn: 'Yes, matched'
+# Labor hours sit below the parts list: scroll the form to them.
+- scrollUntilVisible:
+    element:
+      id: 'labor-hours'
 - tapOn:
     id: 'labor-hours'
 - inputText: '1.5'
-- hideKeyboard
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+# iOS: the decimal pad / multiline field has no key that dismisses it, so tap a label instead.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'In quarter hours.*'

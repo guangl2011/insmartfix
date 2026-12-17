@@ -7,7 +7,7 @@ tags:
 ---
 - runFlow: subflows/login.yaml
 - runFlow: subflows/open-completion.yaml
-- assertVisible: 'Confirm: Compressor contactor failed'
+- assertVisible: '.*Confirm: Compressor contactor failed.*'
 - tapOn:
     id: 'failure-code-COMP-CONTACTOR'
-- assertVisible: 'Selected: .*Compressor contactor failed'
+- assertVisible: '.*Selected: .*Compressor contactor failed.*'

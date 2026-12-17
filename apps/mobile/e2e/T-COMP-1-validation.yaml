@@ -11,5 +11,8 @@ tags:
     id: 'primary-action'
 - assertVisible: 'Choose the failure code you found.'
 - assertVisible: 'Say whether the fault matched the brief.'
+# The labor error is under the parts list: scroll to it.
+- scrollUntilVisible:
+    element: 'Enter labor hours.'
 - assertVisible: 'Enter labor hours.'
 - takeScreenshot: T-COMP-1-errors

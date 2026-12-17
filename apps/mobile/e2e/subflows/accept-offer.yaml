@@ -1,7 +1,7 @@
 # From the inbox: open the 4-minute AHU offer and accept it (the bar moves to "Mark en route").
 appId: ai.insmart.fix
 ---
-- tapOn: 'Rattling noise from supply fan'
+- tapOn: '.*Rattling noise from supply fan.*'
 - extendedWaitUntil:
     visible: 'Accept'
     timeout: 20000

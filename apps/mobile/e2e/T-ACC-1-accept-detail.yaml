@@ -5,7 +5,7 @@ tags:
   - T-ACC-1
 ---
 - runFlow: subflows/login.yaml
-- tapOn: 'Rattling noise from supply fan'
+- tapOn: '.*Rattling noise from supply fan.*'
 - extendedWaitUntil:
     visible: 'Accept'
     timeout: 20000
@@ -13,5 +13,5 @@ tags:
 - extendedWaitUntil:
     visible: 'Mark en route'
     timeout: 20000
-- assertNotVisible: 'Decline'
+- assertNotVisible: 'Decline.*'
 - takeScreenshot: T-ACC-1-accepted

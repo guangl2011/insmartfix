@@ -1,10 +1,11 @@
 # From the inbox: open the active job "Unit short-cycling" (arrived) and its completion form.
 appId: ai.insmart.fix
 ---
-- extendedWaitUntil:
-    visible: 'Unit short-cycling'
-    timeout: 30000
-- tapOn: 'Unit short-cycling'
+# The active jobs sit below the three offers: scroll them into view first.
+- scrollUntilVisible:
+    element: '.*Unit short-cycling.*'
+    timeout: 60000
+- tapOn: '.*Unit short-cycling.*'
 - extendedWaitUntil:
     visible: 'Start completion'
     timeout: 20000

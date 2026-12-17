@@ -7,6 +7,16 @@ on:
   schedule:
     - cron: '17 7 * * *' # 07:17 UTC daily
   workflow_dispatch:
+    inputs:
+      only:
+        description: 'Run only one job (empty = all). Used to iterate on a single platform.'
+        type: choice
+        default: all
+        options: [all, mobile, web, android, ios, perf, security]
+      flow:
+        description: 'Mobile only: one Maestro flow file or directory under apps/mobile/e2e (default: all flows)'
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -27,6 +37,7 @@ env:
 jobs:
   web-e2e-full:
     name: Web E2E full · ${{ matrix.project }} · Playwright vs compose stack over https
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'web' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -154,6 +165,7 @@ jobs:
 
   android:
     name: Android · emulator API 34 + Maestro
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'android' || inputs.only == 'mobile' }}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     # NOT GATING until M5 lands (mobile feature flows + a stable release build). Remove this
@@ -224,7 +236,7 @@ jobs:
             # Maestro never sees the login screen.
             adb shell settings put global hide_error_dialogs 1
             adb install -r apps/mobile/android/app/build/outputs/apk/release/app-release.apk
-            maestro test apps/mobile/e2e --format junit --output maestro-android.xml
+            apps/mobile/ci/maestro-android.sh
       - name: Cold start, release build (NFR-1 < 2.5 s, T-PERF-3)
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
@@ -253,6 +265,7 @@ jobs:
 
   ios:
     name: iOS · simulator + Maestro
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'ios' || inputs.only == 'mobile' }}
     runs-on: macos-latest
     timeout-minutes: 90
     # NOT GATING until M5 lands (mobile feature flows + a stable release build). Remove this
@@ -287,7 +300,7 @@ jobs:
         run: |
           xcodebuild -workspace InsmartFix.xcworkspace -scheme InsmartFix -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet
+            -derivedDataPath build CODE_SIGN_IDENTITY=- CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES -quiet
       - name: Boot a simulator (iPhone 15 per TEST_PLAN, else the newest available iPhone)
         run: |
           UDID=$(xcrun simctl list devices available -j | jq -r '
@@ -306,7 +319,11 @@ jobs:
           # The XCTest driver needs longer than Maestro's default to start on a cold hosted runner
           # (first nightly failed with "iOS driver not ready in time").
           MAESTRO_DRIVER_STARTUP_TIMEOUT: '300000'
-        run: maestro test apps/mobile/e2e --exclude-tags android-only --format junit --output maestro-ios.xml
+          FLOW: ${{ inputs.flow }}
+        run: maestro test "apps/mobile/e2e${FLOW:+/$FLOW}" --exclude-tags android-only --format junit --output maestro-ios.xml
+      - name: App diagnostics (entitlements and the app's own log)
+        if: always()
+        run: apps/mobile/ci/ios-diagnostics.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -317,11 +334,13 @@ jobs:
           if-no-files-found: ignore
 
   perf:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'perf' }}
     # T-PERF-1 (M6-T4): compose-stack trend run always, staging run when configured.
     name: k6 load (T-PERF-1)
     uses: ./.github/workflows/perf.yml
 
   security:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'security' }}
     # M6-T7: ZAP baseline + API scan (0 High), CSP/HSTS, log PII scan on the compose stack; the
     # release-level auth re-run and audits; staging scans when configured.
     name: Security pass

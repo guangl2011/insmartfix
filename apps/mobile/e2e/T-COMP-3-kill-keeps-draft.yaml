@@ -8,16 +8,36 @@ tags:
 ---
 - runFlow: subflows/login.yaml
 - runFlow: subflows/open-completion.yaml
+- tapOn: 'Yes, matched'
+# The notes field sits below the parts and labor fields: scroll the form to it.
+- scrollUntilVisible:
+    element:
+      id: 'notes'
 - tapOn:
     id: 'notes'
 - inputText: 'Replaced contactor, checked phase balance'
-- hideKeyboard
-- tapOn: 'Yes, matched'
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
+# iOS: the decimal pad / multiline field has no key that dismisses it, so tap a label instead.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: 'Root cause / notes'
 # Background, then kill the process.
 - stopApp
 # Cold relaunch without clearing state: the session is still in the keychain.
 - launchApp
 - runFlow: subflows/open-completion.yaml
-- assertVisible: 'Replaced contactor, checked phase balance'
 - assertVisible: 'Restored your draft.'
+- scrollUntilVisible:
+    element:
+      id: 'notes'
+# The field's value is its text (Android) / value (iOS, where the label is the accessibility label).
+- assertVisible:
+    id: 'notes'
+    text: '.*Replaced contactor, checked phase balance.*'
 - takeScreenshot: T-COMP-3-restored

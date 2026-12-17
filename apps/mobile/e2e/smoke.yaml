@@ -26,10 +26,13 @@ tags:
 - extendedWaitUntil:
     visible: 'Complete job'
     timeout: 20000
-- runFlow: subflows/fill-completion.yaml
+- runFlow:
+    file: subflows/fill-completion.yaml
+    env:
+      FAILURE_CODE: BLWR-MOTOR
 - tapOn:
     id: 'primary-action'
 - extendedWaitUntil:
-    visible: 'Logged. This updates'
+    visible: 'Logged. This updates.*'
     timeout: 30000
 - takeScreenshot: smoke-complete
