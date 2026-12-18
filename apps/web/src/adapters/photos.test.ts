@@ -80,6 +80,30 @@ describe('T-PHOTO-1 (W): resize to at most 2048 px on the long edge (FR-7.7)', (
   });
 });
 
+describe('preparePhoto when no decoder can open the file (T-PHOTO-2, WebKit offline)', () => {
+  const failing = {
+    decode: async () => {
+      throw new Error('no decoder');
+    },
+    encode: async () => new Blob(['x'], { type: 'image/jpeg' }),
+  };
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+
+  it('sends a PNG or JPEG within the server limit as picked', async () => {
+    const file = new File([png], 'a.png', { type: 'image/png' });
+    expect(await preparePhoto(file, failing)).toBe(file);
+    const jpg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'a.jpg', {
+      type: 'image/jpeg',
+    });
+    expect(await preparePhoto(jpg, failing)).toBe(jpg);
+  });
+
+  it('still refuses a file whose bytes are not a JPEG or PNG', async () => {
+    const bad = new File([new Uint8Array([1, 2, 3, 4])], 'a.png', { type: 'image/png' });
+    await expect(preparePhoto(bad, failing)).rejects.toMatchObject({ reason: 'decode' });
+  });
+});
+
 describe('photo store (queued blobs live on the device)', () => {
   it('keeps a photo per user and work order, and reads it back', async () => {
     const kv = memoryKv();
