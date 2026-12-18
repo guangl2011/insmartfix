@@ -5,10 +5,16 @@ appId: ai.insmart.fix
 - scrollUntilVisible:
     element: '.*Unit short-cycling.*'
     timeout: 60000
-- tapOn: '.*Unit short-cycling.*'
-- extendedWaitUntil:
-    visible: 'Start completion'
-    timeout: 20000
+# Let the scroll settle, then tap; a tap that lands on the still-moving list opens nothing, so
+# retry the tap (only when the detail did not open).
+- waitForAnimationToEnd
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn: '.*Unit short-cycling.*'
+      - extendedWaitUntil:
+          visible: 'Start completion'
+          timeout: 12000
 - tapOn: 'Start completion'
 - extendedWaitUntil:
     visible: 'Complete job'
