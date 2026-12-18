@@ -98,6 +98,17 @@ describe('preparePhoto when no decoder can open the file (T-PHOTO-2, WebKit offl
     expect(await preparePhoto(jpg, failing)).toBe(jpg);
   });
 
+  it('sends the file as picked when it decodes but cannot be re-encoded', async () => {
+    const file = new File([png], 'a.png', { type: 'image/png' });
+    const encodeFails = {
+      decode: async () => ({ width: 1, height: 1, source: {}, close() {} }),
+      encode: async () => {
+        throw new Error('canvas cannot encode');
+      },
+    };
+    expect(await preparePhoto(file, encodeFails)).toBe(file);
+  });
+
   it('still refuses a file whose bytes are not a JPEG or PNG', async () => {
     const bad = new File([new Uint8Array([1, 2, 3, 4])], 'a.png', { type: 'image/png' });
     await expect(preparePhoto(bad, failing)).rejects.toMatchObject({ reason: 'decode' });

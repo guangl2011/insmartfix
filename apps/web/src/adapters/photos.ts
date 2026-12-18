@@ -228,15 +228,19 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   if (!file.type.startsWith('image/')) throw new PhotoError('type');
   if (file.size === 0) throw new PhotoError('empty');
   if (file.size > MAX_INPUT_BYTES) throw new PhotoError('too_large');
+  // If no decoder or encoder in this engine can process the file (WebKit: offline blob reads, a
+  // canvas that draws but will not encode), a JPEG or PNG already within the server's limit is
+  // sent as picked: the server validates it, strips all metadata and re-encodes. Anything else
+  // (HEIC, a corrupt file) is refused.
+  const asPicked = async (): Promise<Blob> => {
+    if (file.size <= MAX_PHOTO_BYTES && (await isJpegOrPng(file))) return file;
+    throw new PhotoError('decode');
+  };
   let decoded: Decoded;
   try {
     decoded = await deps.decode(file);
   } catch {
-    // No decoder in this engine could open it (WebKit offline, canvas unavailable). A JPEG or PNG
-    // that is already within the server's limit is sent as picked: the server validates it, strips
-    // all metadata and re-encodes. Anything else (HEIC, a corrupt file) is refused.
-    if (file.size <= MAX_PHOTO_BYTES && (await isJpegOrPng(file))) return file;
-    throw new PhotoError('decode');
+    return asPicked();
   }
   try {
     const { width, height } = fitWithin(decoded.width, decoded.height);
@@ -245,7 +249,9 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
     if (out.size > MAX_PHOTO_BYTES) throw new PhotoError('too_large');
     return out;
   } catch (e) {
-    throw e instanceof PhotoError ? e : new PhotoError('decode');
+    // A resize that is too big stays refused; any other failure to re-encode falls back.
+    if (e instanceof PhotoError && e.reason === 'too_large') throw e;
+    return asPicked();
   } finally {
     decoded.close();
   }
