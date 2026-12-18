@@ -131,6 +131,23 @@ describe('preparePhoto when no decoder can open the file (T-PHOTO-2, WebKit offl
 });
 
 describe('photo store (queued blobs live on the device)', () => {
+  it('serves a photo IndexedDB refused from memory, and persists it when online (WebKit offline)', async () => {
+    const kv = memoryKv();
+    const realSet = kv.set;
+    kv.set = async () => {
+      throw new DOMException('The I/O read operation failed.', 'NotReadableError');
+    };
+    const store = createPhotoStore(kv);
+    const blob = new Blob(['png'], { type: 'image/png' });
+    const id = await store.put('u1', 'wo-1', blob);
+    expect(await store.read('u1', id)).toBe(blob);
+    kv.set = realSet;
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(kv.map.get(id)).toBe(blob));
+    await store.remove('u1', id);
+    await expect(store.read('u1', id)).rejects.toThrow('missing');
+  });
+
   it('keeps a photo per user and work order, and reads it back', async () => {
     const kv = memoryKv();
     const store = createPhotoStore(kv);

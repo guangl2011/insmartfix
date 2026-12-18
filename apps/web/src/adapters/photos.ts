@@ -307,24 +307,49 @@ export function createPhotoStore(kv: KeyValue = idbKeyValue()): PhotoStore {
     if (!localId.startsWith(userPrefix(userId)))
       throw new Error('Photo does not belong to this user');
   };
+  /**
+   * Photos IndexedDB could not take yet. WebKit copies a picked file into IndexedDB by reading it
+   * through the network layer, which fails while the device is offline (NotReadableError). The file
+   * is kept in memory for this tab, served to the queue from there, and written to IndexedDB once
+   * the device is back online.
+   */
+  const pending = new Map<string, Blob>();
+  const persist = async () => {
+    for (const [id, blob] of [...pending]) {
+      try {
+        await kv.set(id, blob);
+        pending.delete(id);
+      } catch {
+        // still unreadable: stays in memory, tried again on the next online event
+      }
+    }
+  };
+  if (typeof window !== 'undefined') window.addEventListener('online', () => void persist());
   const removeWhere = async (prefix: string) => {
+    for (const id of [...pending.keys()]) if (id.startsWith(prefix)) pending.delete(id);
     const all = await kv.keys();
     await Promise.all(all.filter((k) => k.startsWith(prefix)).map((k) => kv.del(k)));
   };
   return {
     async put(userId, woId, blob) {
       const id = `${userPrefix(userId)}${enc(woId)}:${crypto.randomUUID()}`;
-      await kv.set(id, blob);
+      try {
+        await kv.set(id, blob);
+      } catch {
+        // The photo is still uploaded from memory in this tab; it is written to IndexedDB later.
+        pending.set(id, blob);
+      }
       return id;
     },
     async read(userId, localId) {
       own(userId, localId);
-      const blob = await kv.get(localId);
+      const blob = pending.get(localId) ?? (await kv.get(localId));
       if (!blob) throw new Error('Stored photo is missing');
       return blob;
     },
     async remove(userId, localId) {
       own(userId, localId);
+      pending.delete(localId);
       await kv.del(localId);
     },
     removeForWorkOrder: (userId, woId) => removeWhere(`${userPrefix(userId)}${enc(woId)}:`),
