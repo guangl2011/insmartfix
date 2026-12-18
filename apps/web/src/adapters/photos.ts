@@ -69,6 +69,25 @@ function readAsDataUrl(file: Blob): Promise<string> {
 }
 
 /**
+ * Waits for an `<img>` to be usable. `decode()` is the modern path, but WebKit can reject it for an
+ * image that does load, so a rejection falls back to the load/error events.
+ */
+async function settleImage(img: HTMLImageElement): Promise<void> {
+  try {
+    await img.decode();
+    return;
+  } catch {
+    // fall through to the events
+  }
+  if (img.complete && img.naturalWidth > 0) return;
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('Image load timed out')), 2_000);
+    img.onload = () => (clearTimeout(timer), resolve());
+    img.onerror = () => (clearTimeout(timer), reject(new Error('Image load failed')));
+  });
+}
+
+/**
  * `<img>` fallback; the browser applies EXIF orientation to the element by default. A `data:` URL
  * goes first: WebKit routes `blob:` loads through the network layer, so they fail while the
  * device is offline (the photo is picked offline in the field), while `data:` never leaves the page.
@@ -88,7 +107,7 @@ async function elementDecoded(file: Blob): Promise<Decoded> {
       try {
         const img = new Image();
         img.src = url;
-        await img.decode();
+        await settleImage(img);
         if (!(img.naturalWidth > 0 && img.naturalHeight > 0)) throw new Error('Empty image');
         return {
           width: img.naturalWidth,
@@ -106,9 +125,43 @@ async function elementDecoded(file: Blob): Promise<Decoded> {
   throw last;
 }
 
+/** The picked file's bytes as a plain in-memory Blob of the same type. */
+async function readBytes(file: Blob): Promise<ArrayBuffer> {
+  if (typeof file.arrayBuffer === 'function') return file.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error ?? new Error('Read failed'));
+    reader.readAsArrayBuffer(file);
+  });
+}
+
+async function snapshot(file: Blob): Promise<Blob> {
+  try {
+    return new Blob([await readBytes(file)], { type: file.type });
+  } catch {
+    return file;
+  }
+}
+
+/** Draws `source` on a 1 px canvas and encodes it, so an undrawable source fails early. */
+function probe(source: unknown): void {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1;
+  canvas.height = 1;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return; // nothing to probe with; `encode` reports a missing canvas itself
+  ctx.drawImage(source as CanvasImageSource, 0, 0, 1, 1);
+  dataUrlToBlob(canvas.toDataURL('image/jpeg', PHOTO_QUALITY));
+}
+
 /** Real browser: `createImageBitmap` (honours EXIF orientation) + canvas JPEG. */
 export const browserImageDeps: ImageDeps = {
-  async decode(file) {
+  async decode(picked) {
+    // A picked File is a lazy, file-backed blob. WebKit reads those through its network layer, which
+    // is unavailable while the device is offline (the photo is picked in the field). Copy the bytes
+    // into an in-memory Blob once and decode that.
+    const file = await snapshot(picked);
     // Engines differ: some (older WebKit) reject the options bag, and some cannot decode a Blob in
     // createImageBitmap at all. Try the orientation-aware path first, then plain, then <img>.
     const attempts: Array<() => Promise<Decoded>> = [
@@ -119,7 +172,16 @@ export const browserImageDeps: ImageDeps = {
     let last: unknown;
     for (const attempt of attempts) {
       try {
-        return await attempt();
+        const decoded = await attempt();
+        // A decoder can succeed yet hand back something the canvas cannot draw or encode (WebKit):
+        // prove it on a 1 px canvas, and move on to the next strategy if it does not.
+        try {
+          probe(decoded.source);
+        } catch (e) {
+          decoded.close();
+          throw e;
+        }
+        return decoded;
       } catch (e) {
         last = e;
       }
@@ -150,6 +212,17 @@ export const browserImageDeps: ImageDeps = {
   },
 };
 
+/** True when the leading bytes are a JPEG or PNG signature (the declared type alone is not trusted). */
+async function isJpegOrPng(file: Blob): Promise<boolean> {
+  try {
+    const b = new Uint8Array(await readBytes(file.slice(0, 8)));
+    const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v);
+    return png || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff);
+  } catch {
+    return false;
+  }
+}
+
 /** Validates, decodes and re-encodes one picked file as a JPEG of at most 2048 px. */
 export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDeps): Promise<Blob> {
   if (!file.type.startsWith('image/')) throw new PhotoError('type');
@@ -159,6 +232,10 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   try {
     decoded = await deps.decode(file);
   } catch {
+    // No decoder in this engine could open it (WebKit offline, canvas unavailable). A JPEG or PNG
+    // that is already within the server's limit is sent as picked: the server validates it, strips
+    // all metadata and re-encodes. Anything else (HEIC, a corrupt file) is refused.
+    if (file.size <= MAX_PHOTO_BYTES && (await isJpegOrPng(file))) return file;
     throw new PhotoError('decode');
   }
   try {
