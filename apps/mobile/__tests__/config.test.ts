@@ -8,6 +8,7 @@ describe('getMobileConfig', () => {
       sentryDsn: null,
       mockScenarios: '',
       supportUrl: 'https://insmart.ai/support',
+      mockSlaGraceMs: 0,
     });
   });
 
@@ -23,6 +24,7 @@ describe('getMobileConfig', () => {
       sentryDsn: null,
       mockScenarios: '',
       supportUrl: 'https://insmart.ai/support',
+      mockSlaGraceMs: 0,
     });
   });
 
@@ -82,5 +84,17 @@ describe('app.json platform floor (NFR-8)', () => {
     expect(f('https://help.example.com/x')).toBe('https://help.example.com/x');
     for (const bad of ['javascript:alert(1)', 'http://x.test', 'intent://x#Intent;end', 'nope', ''])
       expect(f(bad)).toBe('https://insmart.ai/support');
+  });
+
+  it('reads the E2E SLA grace for the mock source only, ignoring junk', () => {
+    expect(getMobileConfig({ EXPO_PUBLIC_MOCK_SLA_GRACE_MS: '300000' }).mockSlaGraceMs).toBe(
+      300000,
+    );
+    expect(
+      getMobileConfig({ EXPO_PUBLIC_DATA_SOURCE: 'live', EXPO_PUBLIC_MOCK_SLA_GRACE_MS: '300000' })
+        .mockSlaGraceMs,
+    ).toBe(0);
+    expect(getMobileConfig({ EXPO_PUBLIC_MOCK_SLA_GRACE_MS: 'abc' }).mockSlaGraceMs).toBe(0);
+    expect(getMobileConfig({ EXPO_PUBLIC_MOCK_SLA_GRACE_MS: '-5' }).mockSlaGraceMs).toBe(0);
   });
 });

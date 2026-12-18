@@ -33,7 +33,7 @@ export function createLiveFetch(fetchImpl: typeof fetch = fetch): AppFetch {
 }
 
 /** In-process contract mock: requests never leave the device. */
-export function createMockFetch(api: MockApi): AppFetch {
+export function createMockFetch(api: MockApi, opts: { slaGraceMs?: number } = {}): AppFetch {
   // The seeded offers carry short SLA deadlines (45 s, 4 min). They run from the first sign-in
   // attempt, not from app launch, so a slow cold start (iOS simulator) doesn't expire them
   // before the user is even signed in.
@@ -41,9 +41,15 @@ export function createMockFetch(api: MockApi): AppFetch {
   let anchored = false;
   const anchorDeadlines = () => {
     anchored = true;
-    const shift = api.db.now() - createdAt;
-    if (shift <= 0) return;
-    for (const wo of api.db.workorders) if (wo.sla_deadline !== null) wo.sla_deadline += shift;
+    const now = api.db.now();
+    const shift = now - createdAt;
+    // E2E grace: only offers still running at sign-in; an already-expired one is not revived.
+    const grace = opts.slaGraceMs ?? 0;
+    for (const wo of api.db.workorders) {
+      if (wo.sla_deadline === null) continue;
+      const live = wo.sla_deadline + shift > now;
+      wo.sla_deadline += shift + (live ? grace : 0);
+    }
   };
   return async (request) => {
     if (!anchored && new URL(request.url).pathname.endsWith('/auth/login')) anchorDeadlines();

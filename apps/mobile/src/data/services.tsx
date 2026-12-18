@@ -75,7 +75,9 @@ export function createAppServices(
       : config.dataSource === 'mock'
         ? createMockBackend(config.apiBaseUrl, config.mockScenarios)
         : null;
-  const fetchImpl = overrides.fetch ?? (mock ? createMockFetch(mock) : createLiveFetch());
+  const fetchImpl =
+    overrides.fetch ??
+    (mock ? createMockFetch(mock, { slaGraceMs: config.mockSlaGraceMs }) : createLiveFetch());
   const clock = overrides.clock ?? createServerClock(systemClock());
   return {
     config,

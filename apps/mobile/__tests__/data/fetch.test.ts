@@ -121,4 +121,19 @@ describe('mock SLA deadlines run from sign-in, not launch', () => {
     await f(new Request(`${BASE}/v1/healthz`));
     expect(urgent() - t).toBe(35_000); // anchored once
   });
+
+  it('adds the E2E grace to offers still running at sign-in', async () => {
+    const t = 1_700_000_000_000;
+    const db = createMockDb({ now: () => t });
+    const f = createMockFetch(createMockApi({ baseUrl: BASE, db }), { slaGraceMs: 300_000 });
+    const deadline = (id: string) => db.workorders.find((w) => w.wo_id === id)!.sla_deadline!;
+    await f(
+      new Request(`${BASE}/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ email: 'marco@test.insmart.ai', password: 'pw' }),
+      }),
+    );
+    expect(deadline(WO.rtu45s) - t).toBe(345_000);
+  });
 });
