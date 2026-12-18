@@ -16,7 +16,16 @@ appId: ai.insmart.fix
     visible:
       id: 'failure-code-selected'
     timeout: 10000
-- tapOn: 'Yes, matched'
+# The failure-code list pushes the matched question to the bottom edge, under the sticky Submit bar:
+# on the iOS simulator a tap at its (off-screen or covered) centre lands on Submit and shows the
+# validation errors instead. Scroll it to the middle of the screen first.
+- scrollUntilVisible:
+    element:
+      id: 'matched-yes'
+    centerElement: true
+    visibilityPercentage: 100
+- tapOn:
+    id: 'matched-yes'
 # The chosen radio is marked "✓ ": fail here, at the cause, if the tap missed (a missed tap
 # leaves the required field empty and the submit would show the validation error instead).
 - extendedWaitUntil:
