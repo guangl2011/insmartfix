@@ -162,7 +162,7 @@ export function CompletionScreen({
     } catch (e) {
       setPhotoError(
         e instanceof PhotoError
-          ? COMPLETION_COPY.photo[e.reason === 'empty' ? 'decode' : e.reason]
+          ? COMPLETION_COPY.photo[e.reason === 'empty' ? 'decode' : e.reason] + ` DBG[${e.reason} ${(globalThis as any).__dbg}]`
           : COMPLETION_COPY.photo.other,
       );
     } finally {

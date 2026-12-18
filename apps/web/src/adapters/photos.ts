@@ -218,7 +218,8 @@ async function isJpegOrPng(file: Blob): Promise<boolean> {
     const b = new Uint8Array(await readBytes(file.slice(0, 8)));
     const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v);
     return png || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff);
-  } catch {
+  } catch (e) {
+    (globalThis as any).__dbg = `${(globalThis as any).__dbg} read=${String(e)}`;
     return false;
   }
 }
@@ -239,7 +240,8 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   let decoded: Decoded;
   try {
     decoded = await deps.decode(file);
-  } catch {
+  } catch (e) {
+    (globalThis as any).__dbg = `size=${file.size} type=${file.type} decode=${String(e)}`;
     return asPicked();
   }
   try {
@@ -251,6 +253,7 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   } catch (e) {
     // A resize that is too big stays refused; any other failure to re-encode falls back.
     if (e instanceof PhotoError && e.reason === 'too_large') throw e;
+    (globalThis as any).__dbg = `size=${file.size} encode=${String(e)}`;
     return asPicked();
   } finally {
     decoded.close();
