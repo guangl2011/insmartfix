@@ -3,9 +3,25 @@ appId: ai.insmart.fix
 # Callers pass FAILURE_CODE (a header default would override the caller's value in Maestro):
 # COMP-CONTACTOR for the Unit short-cycling job, BLWR-MOTOR for the AHU job (smoke).
 ---
+# Wait for the form (the draft loads after the title shows), not just the screen title.
+- extendedWaitUntil:
+    visible:
+      id: 'failure-code-${FAILURE_CODE}'
+    timeout: 20000
 - tapOn:
     id: 'failure-code-${FAILURE_CODE}'
+# Picking a code inserts a "Selected: ..." line that shifts the fields below it down. Wait for that
+# re-layout before the next tap, or the simulator taps the old coordinates and misses.
+- extendedWaitUntil:
+    visible:
+      id: 'failure-code-selected'
+    timeout: 10000
 - tapOn: 'Yes, matched'
+# The chosen radio is marked "✓ ": fail here, at the cause, if the tap missed (a missed tap
+# leaves the required field empty and the submit would show the validation error instead).
+- extendedWaitUntil:
+    visible: '.*✓ Yes, matched.*'
+    timeout: 5000
 # Labor hours sit below the parts list: scroll the form to them.
 - scrollUntilVisible:
     element:
