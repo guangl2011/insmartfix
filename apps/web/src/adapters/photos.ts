@@ -248,8 +248,7 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   let decoded: Decoded;
   try {
     decoded = await deps.decode(file);
-  } catch (e) {
-    (globalThis as any).__dbg = `size=${file.size} type=${file.type} decode=${String(e)}`;
+  } catch {
     return asPicked();
   }
   try {
@@ -261,7 +260,6 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   } catch (e) {
     // A resize that is too big stays refused; any other failure to re-encode falls back.
     if (e instanceof PhotoError && e.reason === 'too_large') throw e;
-    (globalThis as any).__dbg = `size=${file.size} encode=${String(e)}`;
     return asPicked();
   } finally {
     decoded.close();
