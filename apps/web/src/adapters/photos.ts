@@ -212,15 +212,18 @@ export const browserImageDeps: ImageDeps = {
   },
 };
 
-/** True when the leading bytes are a JPEG or PNG signature (the declared type alone is not trusted). */
-async function isJpegOrPng(file: Blob): Promise<boolean> {
+/**
+ * Whether the leading bytes are a JPEG or PNG signature (the declared type alone is not trusted).
+ * `null` when the bytes cannot be read at all: WebKit reads a file-backed pick through its network
+ * layer, so with the device offline the read fails (NotReadableError) although the file is fine.
+ */
+async function sniffJpegOrPng(file: Blob): Promise<boolean | null> {
   try {
     const b = new Uint8Array(await readBytes(file.slice(0, 8)));
     const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v);
     return png || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff);
-  } catch (e) {
-    (globalThis as any).__dbg = `${(globalThis as any).__dbg} read=${String(e)}`;
-    return false;
+  } catch {
+    return null;
   }
 }
 
@@ -234,7 +237,12 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   // sent as picked: the server validates it, strips all metadata and re-encodes. Anything else
   // (HEIC, a corrupt file) is refused.
   const asPicked = async (): Promise<Blob> => {
-    if (file.size <= MAX_PHOTO_BYTES && (await isJpegOrPng(file))) return file;
+    if (file.size > MAX_PHOTO_BYTES) throw new PhotoError('decode');
+    const sniffed = await sniffJpegOrPng(file);
+    if (sniffed) return file;
+    // Unreadable now (offline WebKit): keep the picked file itself, unread, if it is declared as a
+    // JPEG or PNG. It is read when the queue uploads it, and the server validates the bytes.
+    if (sniffed === null && /^image\/(jpeg|png)$/.test(file.type)) return file;
     throw new PhotoError('decode');
   };
   let decoded: Decoded;

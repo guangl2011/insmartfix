@@ -109,6 +109,21 @@ describe('preparePhoto when no decoder can open the file (T-PHOTO-2, WebKit offl
     expect(await preparePhoto(file, encodeFails)).toBe(file);
   });
 
+  it('keeps a declared PNG or JPEG whose bytes cannot be read yet (WebKit offline)', async () => {
+    const unreadable = (type: string) => {
+      const f = new File([png], 'a', { type });
+      f.slice = () => {
+        throw new DOMException('The I/O read operation failed.', 'NotReadableError');
+      };
+      return f;
+    };
+    const f = unreadable('image/png');
+    expect(await preparePhoto(f, failing)).toBe(f);
+    await expect(preparePhoto(unreadable('image/heic'), failing)).rejects.toMatchObject({
+      reason: 'decode',
+    });
+  });
+
   it('still refuses a file whose bytes are not a JPEG or PNG', async () => {
     const bad = new File([new Uint8Array([1, 2, 3, 4])], 'a.png', { type: 'image/png' });
     await expect(preparePhoto(bad, failing)).rejects.toMatchObject({ reason: 'decode' });
