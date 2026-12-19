@@ -37,8 +37,19 @@ describe('queue transport (same-origin BFF)', () => {
     expect(r.headers.has('authorization')).toBe(false);
   });
 
-  it('dead-letters a photo that is not a sane JPEG (415) or is gone from the device (410)', async () => {
-    const png = setup(() => Response.json({}), new Blob(['x'], { type: 'image/png' }));
+  it('uploads a picked PNG as it is (FR-7.3, T-PHOTO-2)', async () => {
+    const png = setup(
+      () => Response.json({ photo_id: 'p1' }),
+      new Blob(['x'], { type: 'image/png' }),
+    );
+    await expect(
+      png.t.uploadPhoto({ woId: WO, localId: 'l', idempotencyKey: KEY }),
+    ).resolves.toEqual({ photo_id: 'p1' });
+    expect(png.seen).toHaveLength(1);
+  });
+
+  it('dead-letters a photo that is not a sane JPEG or PNG (415) or is gone from the device (410)', async () => {
+    const png = setup(() => Response.json({}), new Blob(['x'], { type: 'image/gif' }));
     await expect(
       png.t.uploadPhoto({ woId: WO, localId: 'l', idempotencyKey: KEY }),
     ).rejects.toMatchObject({ status: 415 });

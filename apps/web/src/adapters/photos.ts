@@ -212,14 +212,18 @@ export const browserImageDeps: ImageDeps = {
   },
 };
 
-/** True when the leading bytes are a JPEG or PNG signature (the declared type alone is not trusted). */
-async function isJpegOrPng(file: Blob): Promise<boolean> {
+/**
+ * Whether the leading bytes are a JPEG or PNG signature (the declared type alone is not trusted).
+ * `null` when the bytes cannot be read at all: WebKit reads a file-backed pick through its network
+ * layer, so with the device offline the read fails (NotReadableError) although the file is fine.
+ */
+async function sniffJpegOrPng(file: Blob): Promise<boolean | null> {
   try {
     const b = new Uint8Array(await readBytes(file.slice(0, 8)));
     const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a].every((v, i) => b[i] === v);
     return png || (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff);
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -228,15 +232,24 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
   if (!file.type.startsWith('image/')) throw new PhotoError('type');
   if (file.size === 0) throw new PhotoError('empty');
   if (file.size > MAX_INPUT_BYTES) throw new PhotoError('too_large');
+  // If no decoder or encoder in this engine can process the file (WebKit: offline blob reads, a
+  // canvas that draws but will not encode), a JPEG or PNG already within the server's limit is
+  // sent as picked: the server validates it, strips all metadata and re-encodes. Anything else
+  // (HEIC, a corrupt file) is refused.
+  const asPicked = async (): Promise<Blob> => {
+    if (file.size > MAX_PHOTO_BYTES) throw new PhotoError('decode');
+    const sniffed = await sniffJpegOrPng(file);
+    if (sniffed) return file;
+    // Unreadable now (offline WebKit): keep the picked file itself, unread, if it is declared as a
+    // JPEG or PNG. It is read when the queue uploads it, and the server validates the bytes.
+    if (sniffed === null && /^image\/(jpeg|png)$/.test(file.type)) return file;
+    throw new PhotoError('decode');
+  };
   let decoded: Decoded;
   try {
     decoded = await deps.decode(file);
   } catch {
-    // No decoder in this engine could open it (WebKit offline, canvas unavailable). A JPEG or PNG
-    // that is already within the server's limit is sent as picked: the server validates it, strips
-    // all metadata and re-encodes. Anything else (HEIC, a corrupt file) is refused.
-    if (file.size <= MAX_PHOTO_BYTES && (await isJpegOrPng(file))) return file;
-    throw new PhotoError('decode');
+    return asPicked();
   }
   try {
     const { width, height } = fitWithin(decoded.width, decoded.height);
@@ -245,7 +258,9 @@ export async function preparePhoto(file: Blob, deps: ImageDeps = browserImageDep
     if (out.size > MAX_PHOTO_BYTES) throw new PhotoError('too_large');
     return out;
   } catch (e) {
-    throw e instanceof PhotoError ? e : new PhotoError('decode');
+    // A resize that is too big stays refused; any other failure to re-encode falls back.
+    if (e instanceof PhotoError && e.reason === 'too_large') throw e;
+    return asPicked();
   } finally {
     decoded.close();
   }
@@ -292,24 +307,49 @@ export function createPhotoStore(kv: KeyValue = idbKeyValue()): PhotoStore {
     if (!localId.startsWith(userPrefix(userId)))
       throw new Error('Photo does not belong to this user');
   };
+  /**
+   * Photos IndexedDB could not take yet. WebKit copies a picked file into IndexedDB by reading it
+   * through the network layer, which fails while the device is offline (NotReadableError). The file
+   * is kept in memory for this tab, served to the queue from there, and written to IndexedDB once
+   * the device is back online.
+   */
+  const pending = new Map<string, Blob>();
+  const persist = async () => {
+    for (const [id, blob] of [...pending]) {
+      try {
+        await kv.set(id, blob);
+        pending.delete(id);
+      } catch {
+        // still unreadable: stays in memory, tried again on the next online event
+      }
+    }
+  };
+  if (typeof window !== 'undefined') window.addEventListener('online', () => void persist());
   const removeWhere = async (prefix: string) => {
+    for (const id of [...pending.keys()]) if (id.startsWith(prefix)) pending.delete(id);
     const all = await kv.keys();
     await Promise.all(all.filter((k) => k.startsWith(prefix)).map((k) => kv.del(k)));
   };
   return {
     async put(userId, woId, blob) {
       const id = `${userPrefix(userId)}${enc(woId)}:${crypto.randomUUID()}`;
-      await kv.set(id, blob);
+      try {
+        await kv.set(id, blob);
+      } catch {
+        // The photo is still uploaded from memory in this tab; it is written to IndexedDB later.
+        pending.set(id, blob);
+      }
       return id;
     },
     async read(userId, localId) {
       own(userId, localId);
-      const blob = await kv.get(localId);
+      const blob = pending.get(localId) ?? (await kv.get(localId));
       if (!blob) throw new Error('Stored photo is missing');
       return blob;
     },
     async remove(userId, localId) {
       own(userId, localId);
+      pending.delete(localId);
       await kv.del(localId);
     },
     removeForWorkOrder: (userId, woId) => removeWhere(`${userPrefix(userId)}${enc(woId)}:`),

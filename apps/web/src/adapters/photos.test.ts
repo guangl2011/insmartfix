@@ -98,6 +98,32 @@ describe('preparePhoto when no decoder can open the file (T-PHOTO-2, WebKit offl
     expect(await preparePhoto(jpg, failing)).toBe(jpg);
   });
 
+  it('sends the file as picked when it decodes but cannot be re-encoded', async () => {
+    const file = new File([png], 'a.png', { type: 'image/png' });
+    const encodeFails = {
+      decode: async () => ({ width: 1, height: 1, source: {}, close() {} }),
+      encode: async () => {
+        throw new Error('canvas cannot encode');
+      },
+    };
+    expect(await preparePhoto(file, encodeFails)).toBe(file);
+  });
+
+  it('keeps a declared PNG or JPEG whose bytes cannot be read yet (WebKit offline)', async () => {
+    const unreadable = (type: string) => {
+      const f = new File([png], 'a', { type });
+      f.slice = () => {
+        throw new DOMException('The I/O read operation failed.', 'NotReadableError');
+      };
+      return f;
+    };
+    const f = unreadable('image/png');
+    expect(await preparePhoto(f, failing)).toBe(f);
+    await expect(preparePhoto(unreadable('image/heic'), failing)).rejects.toMatchObject({
+      reason: 'decode',
+    });
+  });
+
   it('still refuses a file whose bytes are not a JPEG or PNG', async () => {
     const bad = new File([new Uint8Array([1, 2, 3, 4])], 'a.png', { type: 'image/png' });
     await expect(preparePhoto(bad, failing)).rejects.toMatchObject({ reason: 'decode' });
@@ -105,6 +131,23 @@ describe('preparePhoto when no decoder can open the file (T-PHOTO-2, WebKit offl
 });
 
 describe('photo store (queued blobs live on the device)', () => {
+  it('serves a photo IndexedDB refused from memory, and persists it when online (WebKit offline)', async () => {
+    const kv = memoryKv();
+    const realSet = kv.set;
+    kv.set = async () => {
+      throw new DOMException('The I/O read operation failed.', 'NotReadableError');
+    };
+    const store = createPhotoStore(kv);
+    const blob = new Blob(['png'], { type: 'image/png' });
+    const id = await store.put('u1', 'wo-1', blob);
+    expect(await store.read('u1', id)).toBe(blob);
+    kv.set = realSet;
+    window.dispatchEvent(new Event('online'));
+    await vi.waitFor(() => expect(kv.map.get(id)).toBe(blob));
+    await store.remove('u1', id);
+    await expect(store.read('u1', id)).rejects.toThrow('missing');
+  });
+
   it('keeps a photo per user and work order, and reads it back', async () => {
     const kv = memoryKv();
     const store = createPhotoStore(kv);

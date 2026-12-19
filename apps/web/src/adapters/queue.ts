@@ -42,11 +42,12 @@ export function createQueueTransport(
       });
       // The read is async: the queue may have been retired meanwhile (a different user signed in).
       if (!isActive()) throw new Error('Queue stopped');
-      // Client guard (the server re-checks): a JPEG of a sane size, else a non-retryable 415.
-      if (blob.type !== 'image/jpeg' || blob.size === 0 || blob.size > MAX_PHOTO_BYTES)
+      // Client guard (the server re-checks): a JPEG or PNG of a sane size, else a non-retryable 415.
+      // A PNG gets here when the engine could not re-encode the pick (see `preparePhoto`).
+      if (!/^image\/(jpeg|png)$/.test(blob.type) || blob.size === 0 || blob.size > MAX_PHOTO_BYTES)
         throw Object.assign(new Error('Unsupported photo'), { status: 415 });
       const form = new FormData();
-      form.append('file', blob, 'photo.jpg');
+      form.append('file', blob, blob.type === 'image/png' ? 'photo.png' : 'photo.jpg');
       const res = await api.POST('/v1/workorders/{wo}/photos', {
         // A stalled connection must end in a retryable error, not an endless spinner.
         signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS),
