@@ -23,7 +23,7 @@
     "@insmartfix/tokens": "workspace:*",
     "@insmartfix/ui-web": "workspace:*",
     "idb-keyval": "6.2.2",
-    "msw": "2.15.0",
+    "msw": "3.0.11",
     "next": "15.5.28",
     "react": "19.3.0",
     "react-dom": "19.3.0"
