@@ -18,3 +18,5 @@ overrides:
   ws@>=7.0.0 <7.5.14: 7.5.14
   ws@>=8.0.0 <8.23.0: 8.23.0
   parse5@>=7.0.0 <8.1.1: 8.1.1
+  # @expo/cli pins node-forge ^1.3 (GHSA-6jp5-wpxx-g65c and 7 more, dev-only CLI chain); drop when expo ships a fix.
+  node-forge@<1.5.0: 1.5.0
