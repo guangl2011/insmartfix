@@ -1,0 +1,20 @@
+# What `vercel deploy` must not upload. Env files matter most: they hold the staging secrets.
+.env
+.env.*
+**/.env
+**/.env.*
+node_modules
+**/.next
+**/.turbo
+**/.venv
+**/coverage
+**/playwright-report
+**/test-results
+.git
+.github
+.claude
+docs
+infra
+apps/api/tests
+apps/mobile/*
+!apps/mobile/package.json

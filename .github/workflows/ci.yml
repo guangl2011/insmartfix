@@ -278,6 +278,7 @@ jobs:
         run: |
           shellcheck -x infra/deploy/*.sh infra/security/*.sh
           infra/deploy/selftest.sh
+          python3 -I infra/deploy/vercel/test_setup.py
       - name: Security check scripts · self-test (M6-T7)
         run: python3 -I infra/security/test_checks.py
 

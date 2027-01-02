@@ -9,10 +9,15 @@ from functools import lru_cache
 from typing import Annotated
 
 from fastapi import Depends
-from sqlalchemy import Engine, create_engine, text
+from sqlalchemy import Engine, create_engine, make_url, text
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.settings import Settings, get_settings
+
+# Supabase's transaction-mode pooler. It hands each transaction to any server connection, so a
+# statement prepared in one is missing (or clashes) in the next. Everything else the app relies on
+# is transaction-scoped already (`pg_advisory_xact_lock`), and nothing uses session state.
+TRANSACTION_POOLER_PORT = 6543
 
 
 @lru_cache(maxsize=4)
@@ -20,6 +25,8 @@ def get_engine(database_url: str) -> Engine:
     connect_args: dict[str, object] = {}
     if database_url.startswith("postgresql"):
         connect_args["connect_timeout"] = 3
+        if make_url(database_url).port == TRANSACTION_POOLER_PORT:
+            connect_args["prepare_threshold"] = None  # psycopg: never prepare
     return create_engine(database_url, pool_pre_ping=True, connect_args=connect_args)
 
 

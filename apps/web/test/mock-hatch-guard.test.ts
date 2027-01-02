@@ -24,6 +24,7 @@ describe('T-AUTH-4: the mock-in-production hatch is never configured for a deplo
     ...files(join(ROOT, 'infra')),
     join(ROOT, 'apps/web/Dockerfile'),
     join(ROOT, '.github/workflows/deploy.yml'),
+    join(ROOT, 'vercel.json'),
   ];
 
   it('scans real files', () => {
@@ -56,6 +57,7 @@ describe('T-AUTH-4: the Host-origin opt-out stays out of deploy files', () => {
     ...files(join(ROOT, 'infra')),
     join(ROOT, 'apps/web/Dockerfile'),
     ...files(join(ROOT, '.github/workflows')),
+    join(ROOT, 'vercel.json'),
   ].map((p) => [p.slice(ROOT.length + 1), p] as const);
 
   it.each(targets.filter(([name]) => !local.has(name)))('%s does not set it', (_name, path) => {

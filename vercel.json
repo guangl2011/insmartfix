@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "regions": ["pdx1"],
+  "git": { "deploymentEnabled": false },
+  "services": {
+    "api": {
+      "root": "apps/api/",
+      "entrypoint": "Dockerfile"
+    },
+    "web": {
+      "root": "apps/web/",
+      "framework": "nextjs",
+      "bindings": [
+        { "type": "service", "service": "api", "format": "url", "env": "API_BASE_URL" }
+      ]
+    }
+  },
+  "rewrites": [{ "source": "/(.*)", "destination": { "service": "web" } }]
+}
