@@ -21,6 +21,8 @@ export function middleware(request: NextRequest) {
 }
 
 export const config = {
+  // Vercel services refuse Edge functions, and the container image runs this in Node anyway.
+  runtime: 'nodejs',
   // API routes answer 401 JSON themselves; static assets and health checks are public.
   matcher: ['/((?!api/|_next/|favicon.ico|.*\\.[a-zA-Z0-9]+$).*)'],
 };
