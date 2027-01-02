@@ -10,6 +10,12 @@ node_modules
 **/coverage
 **/playwright-report
 **/test-results
+# Reports and logs that can hold a session cookie.
+apps/web/lighthouserc.auth.json
+apps/web/e2e/.auth
+.lighthouseci*
+**/.lighthouseci*
+*.log
 .git
 .github
 .claude

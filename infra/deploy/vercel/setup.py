@@ -3,6 +3,7 @@
 
     setup.py secrets --project-ref REF --pooler-host HOST --origin https://...   generate secrets
     setup.py s3                       store the Supabase S3 key pair (hidden prompts)
+    setup.py bypass                   store Vercel's automation bypass secret, for the smoke test
     setup.py push-env                 copy the runtime settings into the linked Vercel project
     setup.py migrate | seed           run the migrations / the test fixtures against staging
     setup.py smoke                    check the deployed app end to end
@@ -34,11 +35,16 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[3]
 ENV_FILE = ROOT / ".env.staging.local"
 BUCKET = "insmartfix-staging"
+# Refuse any server that asks for the password itself instead of a SCRAM proof.
+TLS = "sslmode=require&require_auth=scram-sha-256"
+# Pinned: this CLI is handed every runtime secret. Bump it on purpose, not by accident.
+VERCEL = ["npx", "--yes", "vercel@69.10.0"]
 SEED_EMAIL = "marco@test.insmart.ai"
 
-# The API has no public route on Vercel (vercel.json), so its only callers are the web service and
-# Vercel's own forwarder, which connect from private or loopback addresses. Public addresses stay
-# untrusted, so the client address the web server forwards is still read correctly (D10 M-7).
+# The API has no public route on Vercel (vercel.json), so only the web service can call it. We expect
+# those calls to arrive from private or loopback addresses; README "After the first deploy" says how
+# to check. If they do not, every login shares one rate-limit bucket: stricter, never spoofable
+# (D10 M-7).
 PRIVATE_NETWORKS = [
     "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16",
     "169.254.0.0/16", "100.64.0.0/10", "::1/128", "fc00::/7", "fe80::/10",
@@ -100,7 +106,7 @@ def cmd_secrets(args: argparse.Namespace) -> None:
 
     def url(role: str, password: str, port: int) -> str:
         host = f"{args.pooler_host}:{port}"
-        return f"postgresql://{role}.{args.project_ref}:{password}@{host}/postgres?sslmode=require"
+        return f"postgresql://{role}.{args.project_ref}:{password}@{host}/postgres?{TLS}"
 
     write_env(
         {
@@ -124,15 +130,23 @@ def cmd_secrets(args: argparse.Namespace) -> None:
     print(login_sql("insmartfix_owner", owner_pw))
 
 
-def cmd_s3(_: argparse.Namespace) -> None:
+def store_hidden(fields: tuple[tuple[str, str], ...]) -> None:
     env = read_env()
-    for key, label in (("S3_ACCESS_KEY_ID", "Access key ID"), ("S3_SECRET_ACCESS_KEY", "Secret")):
+    for key, label in fields:
         value = getpass.getpass(f"{label} (hidden): ").strip()
         if not re.fullmatch(r"[\x21-\x7e]{16,}", value):
             die(f"{label} looks wrong; nothing was saved")
         env[key] = value
     write_env(env)
     print("saved", file=sys.stderr)
+
+
+def cmd_s3(_: argparse.Namespace) -> None:
+    store_hidden((("S3_ACCESS_KEY_ID", "Access key ID"), ("S3_SECRET_ACCESS_KEY", "Secret")))
+
+
+def cmd_bypass(_: argparse.Namespace) -> None:
+    store_hidden((("VERCEL_AUTOMATION_BYPASS_SECRET", "Vercel bypass secret"),))
 
 
 def cmd_push_env(_: argparse.Namespace) -> None:
@@ -142,7 +156,7 @@ def cmd_push_env(_: argparse.Namespace) -> None:
         die("missing in the env file: " + ", ".join(missing))
     for key in RUNTIME_KEYS:
         # The value goes through stdin, so it is never in the process list.
-        cmd = ["npx", "--yes", "vercel@latest", "env", "add", key, "production", "--force"]
+        cmd = [*VERCEL, "env", "add", key, "production", "--force"]
         done = subprocess.run(  # noqa: S603
             [*cmd, "--sensitive"], input=env[key], text=True, cwd=ROOT, capture_output=True
         )
@@ -162,10 +176,15 @@ def cmd_smoke(_: argparse.Namespace) -> None:
     env = read_env()
     origin = env["APP_ORIGIN"]
     host = urlsplit(origin).netloc
+    # Vercel Authentication guards the site; its "Protection Bypass for Automation" secret lets
+    # this script through. Optional, for a project without that protection.
+    bypass = env.get("VERCEL_AUTOMATION_BYPASS_SECRET", "")
 
     def call(method: str, path: str, body: str | None = None, cookie: str = ""):  # noqa: ANN202
         conn = http.client.HTTPSConnection(host, timeout=60)
         headers = {"Origin": origin, "Accept": "application/json"}
+        if bypass:
+            headers["x-vercel-protection-bypass"] = bypass
         if body is not None:
             headers["Content-Type"] = "application/json"
         if cookie:
@@ -211,6 +230,7 @@ def main() -> None:
     p.set_defaults(run=cmd_secrets)
     for name, run in (
         ("s3", cmd_s3),
+        ("bypass", cmd_bypass),
         ("push-env", cmd_push_env),
         ("migrate", lambda _: run_api(["alembic", "upgrade", "head"])),
         ("seed", lambda _: run_api(["python", "-m", "app.seed"])),

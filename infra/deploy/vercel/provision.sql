@@ -34,8 +34,26 @@ RESET ROLE;
 
 ALTER ROLE insmartfix_owner SET search_path = insmartfix;
 ALTER ROLE insmartfix_app SET search_path = insmartfix;
--- A runaway staging query must not starve the other products on this database.
+-- Defaults against a runaway staging query. The app could raise them, so they are not a security
+-- boundary: only a separate project fully protects the other products' share of the server.
 ALTER ROLE insmartfix_app SET statement_timeout = '30s';
 ALTER ROLE insmartfix_app SET idle_in_transaction_session_timeout = '30s';
+
+-- Both roles inherit whatever PUBLIC holds. Refuse to finish if that lets them write elsewhere.
+DO $$
+DECLARE
+    bad text;
+BEGIN
+    SELECT string_agg(format('%s on %s', r.rolname, n.nspname), ', ') INTO bad
+    FROM pg_roles r, pg_namespace n
+    WHERE r.rolname IN ('insmartfix_owner', 'insmartfix_app')
+      AND n.nspname NOT LIKE 'pg\_%'
+      AND has_schema_privilege(r.rolname, n.nspname, 'CREATE')
+      AND NOT (r.rolname = 'insmartfix_owner' AND n.nspname = 'insmartfix');
+    IF bad IS NOT NULL THEN
+        RAISE EXCEPTION 'PUBLIC grants let InsmartFix roles create objects: %', bad;
+    END IF;
+END
+$$;
 
 COMMIT;

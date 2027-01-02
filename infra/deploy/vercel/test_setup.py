@@ -74,9 +74,9 @@ class SecretsTest(unittest.TestCase):
     def test_roles_and_poolers(self):
         _, env = self.generate()
         self.assertIn("//insmartfix_app." + "a" * 20, env["DATABASE_URL"])
-        self.assertIn(":6543/postgres?sslmode=require", env["DATABASE_URL"])
+        self.assertIn(":6543/postgres?sslmode=require&require_auth=scram-sha-256", env["DATABASE_URL"])
         self.assertIn("//insmartfix_owner." + "a" * 20, env["MIGRATIONS_DATABASE_URL"])
-        self.assertIn(":5432/postgres?sslmode=require", env["MIGRATIONS_DATABASE_URL"])
+        self.assertIn(":5432/postgres?sslmode=require&require_auth=scram-sha-256", env["MIGRATIONS_DATABASE_URL"])
         self.assertEqual(env["S3_REGION"], "us-west-2")
 
     def test_never_overwrites_existing_secrets(self):
@@ -92,15 +92,19 @@ class SecretsTest(unittest.TestCase):
         with mock.patch.object(setup.subprocess, "run", return_value=ok) as run:
             with contextlib.redirect_stderr(io.StringIO()):
                 setup.cmd_push_env(None)
-        sent = [c.args[0][5] for c in run.call_args_list]
+        sent = [c.args[0][len(setup.VERCEL) + 2] for c in run.call_args_list]
         self.assertEqual(sent, setup.RUNTIME_KEYS)
         for never in ("MIGRATIONS_DATABASE_URL", "SEED_PASSWORD"):
             self.assertNotIn(never, sent)
         for call in run.call_args_list:
-            self.assertNotIn(call.kwargs["input"], call.args[0][:5] + call.args[0][6:])
+            self.assertNotIn(call.kwargs["input"], [a for a in call.args[0] if a != "production"])
 
 
 class ConfigTest(unittest.TestCase):
+    def test_vercel_cli_is_pinned(self):
+        self.assertRegex(setup.VERCEL[-1], r"^vercel@\d+\.\d+\.\d+$")
+        self.assertNotIn("vercel@latest", (HERE / "README.md").read_text())
+
     config = json.loads((ROOT / "vercel.json").read_text())
 
     def test_api_is_private(self):

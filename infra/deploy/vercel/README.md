@@ -18,24 +18,38 @@ and still waits for G2. The Fly/webhook pipeline in `../README.md` is unchanged.
 
 ## First-time setup
 
-1. Apply `provision.sql` to the Supabase project as `postgres`.
+1. Check what `PUBLIC` can reach in the Supabase project, because both roles inherit it: no
+   `CREATE` on a schema, no other product's table, no callable `SECURITY DEFINER` function. Checked
+   on `bloom` 2027-01-01: clean (its two such functions are triggers). Then apply `provision.sql`
+   as `postgres`; it aborts if a role could create objects elsewhere.
 2. `setup.py secrets --project-ref <ref> --pooler-host <host> --origin https://<project>.vercel.app`
    writes `.env.staging.local` and prints two `ALTER ROLE` statements. Apply them too.
 3. In Supabase: create a **private** bucket `insmartfix-staging` and an S3 access key pair, then
    run `setup.py s3` and paste the pair at the hidden prompts.
-4. `npx vercel@latest login`, then `npx vercel@latest link` to the staging project.
+4. `npx vercel@69.10.0 login`, then `npx vercel@69.10.0 link` to the staging project.
 5. `setup.py push-env`
+6. The site is behind Vercel Authentication. For the smoke test, create a "Protection Bypass for
+   Automation" secret in the project settings and store it with `setup.py bypass`.
+
+Run `migrate` and `seed` from a trusted network: the connection is encrypted but the server
+certificate is not verified yet. Production needs `sslmode=verify-full` with Supabase's CA.
+
+### After the first deploy
+
+Log in once from a browser and check that the login rate limit saw your real address: the table
+`insmartfix.auth_attempts` must hold a `bucket` for it. If it does not, all users share one
+rate-limit bucket; correct `TRUSTED_PROXIES`.
 
 ## Each deploy
 
 ```
 infra/deploy/vercel/setup.py migrate
 infra/deploy/vercel/setup.py seed          # first time, or when fixtures change
-npx vercel@latest deploy --prod
+npx vercel@69.10.0 deploy --prod
 infra/deploy/vercel/setup.py smoke
 ```
 
-Rollback: `npx vercel@latest rollback`, then `setup.py smoke`. No database rollback, as in
+Rollback: `npx vercel@69.10.0 rollback`, then `setup.py smoke`. No database rollback, as in
 `../README.md`.
 
 ## Known differences from a container host
@@ -48,6 +62,7 @@ Rollback: `npx vercel@latest rollback`, then `setup.py smoke`. No database rollb
 - **No k6 or ZAP runs here:** Vercel's fair-use rules exclude load and penetration testing without
   authorization. Those G2 criteria stay open.
 - Both services share the project's environment variables, so the web server's process also holds
-  the database URL and JWT secret. Acceptable for test data; revisit for production.
+  the database URL, JWT secret and storage key. Acceptable for test data; separate them before
+  production.
 - A Supabase S3 key reaches **every** bucket in the project. `bloom` had none when this was set
   up; do not add another product's private files to it while this key exists.

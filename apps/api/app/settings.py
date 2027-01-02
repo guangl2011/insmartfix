@@ -19,7 +19,12 @@ def normalize_database_url(url: str) -> str:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="", case_sensitive=False, extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="",
+        case_sensitive=False,
+        extra="ignore",
+        hide_input_in_errors=True,  # a rejected JWT_SECRET must not be echoed into the logs
+    )
 
     # D10 H-7: no default, so startup fails if ENV is unset or misspelled.
     env: Literal["local", "test", "ci", "staging", "production"]

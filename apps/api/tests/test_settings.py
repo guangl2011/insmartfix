@@ -25,6 +25,13 @@ def test_jwt_secret_must_be_at_least_256_bits() -> None:
         Settings(database_url="sqlite://", jwt_secret="too-short", env="test")
 
 
+def test_rejected_secret_is_not_echoed() -> None:
+    """The startup error ends up in the host's logs."""
+    with pytest.raises(ValidationError) as err:
+        Settings(database_url="sqlite://", jwt_secret="too-short", env="test")
+    assert "too-short" not in str(err.value)
+
+
 @pytest.mark.parametrize("env", ["staging", "production"])
 def test_fake_clock_refused_outside_allow_list(env: str) -> None:
     with pytest.raises(ValidationError, match="FAKE_CLOCK"):
