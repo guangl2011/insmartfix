@@ -1,5 +1,8 @@
 # Staging deploy and rollback (M6-T9)
 
+> Current staging target: Vercel and Supabase, see [`vercel/README.md`](vercel/README.md). The
+> pipeline below is for a container host and stays off until its secrets exist.
+
 Workflow: `.github/workflows/deploy-staging.yml`. Production stays a stub in `deploy.yml` until G2.
 Spec D8 (hosting) is undecided, so the host step is a small provider switch (`fly` or `webhook`).
 Everything below is **unexercised against a real host**: the scripts and the no-op gate are

@@ -1,0 +1,26 @@
+# What `vercel deploy` must not upload. Env files matter most: they hold the staging secrets.
+.env
+.env.*
+**/.env
+**/.env.*
+node_modules
+**/.next
+**/.turbo
+**/.venv
+**/coverage
+**/playwright-report
+**/test-results
+# Reports and logs that can hold a session cookie.
+apps/web/lighthouserc.auth.json
+apps/web/e2e/.auth
+.lighthouseci*
+**/.lighthouseci*
+*.log
+.git
+.github
+.claude
+docs
+infra
+apps/api/tests
+apps/mobile/*
+!apps/mobile/package.json
